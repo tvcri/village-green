@@ -200,7 +200,7 @@ const navigateToVillage = (villageId) => {
 
 h1 {
   margin-top: 0;
-  font-size: 34px;
+  font-size: 2.5rem;
   font-weight: bold;
   letter-spacing: -0.02em;
   color: var(--color-text-primary);
@@ -258,7 +258,7 @@ h1 {
 }
 
 .village-name {
-  font-size: 19px;
+  font-size: 1.35rem;
   font-weight: bold;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -269,14 +269,14 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: 0.95rem;
   font-weight: 700;
   white-space: nowrap;
   color: var(--color-text-dim);
 }
 
 .name-band-total .pi-users {
-  font-size: 12px;
+  font-size: 0.85rem;
 }
 
 .people-band {
@@ -287,7 +287,7 @@ h1 {
 }
 
 .people-value {
-  font-size: 42px;
+  font-size: 3rem;
   font-weight: bold;
   line-height: 1;
   letter-spacing: -0.035em;
@@ -296,7 +296,7 @@ h1 {
 
 .people-label {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 0.85rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -316,13 +316,13 @@ h1 {
 }
 
 .request-value {
-  font-size: 28px;
+  font-size: 2rem;
   font-weight: bold;
   line-height: 1.1;
 }
 
 .request-label {
-  font-size: 12px;
+  font-size: 0.85rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -390,7 +390,7 @@ h1 {
 .vss-link {
   display: inline-block;
   margin-top: 12px;
-  font-size: 13px;
+  font-size: 0.95rem;
   font-weight: 700;
   color: var(--color-action-red);
 }
@@ -401,7 +401,7 @@ h1 {
   }
 
   h1 {
-    font-size: 27px;
+    font-size: 1.95rem;
   }
 
   .village-grid {
@@ -420,11 +420,11 @@ h1 {
   }
 
   .people-value {
-    font-size: 32px;
+    font-size: 2.3rem;
   }
 
   .people-label {
-    font-size: 10px;
+    font-size: 0.7rem;
     letter-spacing: 0.03em;
     white-space: nowrap;
   }
@@ -442,7 +442,7 @@ h1 {
   }
 
   .request-value {
-    font-size: 24px;
+    font-size: 1.7rem;
   }
 }
 </style>
