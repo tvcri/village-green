@@ -5,6 +5,7 @@ import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
 import { getHttpStatus } from '../../../shared/api/apiClient.js'
 import { getVillages } from '../api/villageApi.js'
+import { toDisplayCounts, aggregateVillageCounts } from '../lib/displayCounts.js'
 
 const router = useRouter()
 const { user, hasFederationAccess } = useCurrentUser()
@@ -21,34 +22,7 @@ const isAccessDenied = computed(() => getHttpStatus(error.value) === 403)
 
 const isEmpty = computed(() => !isLoading.value && Array.isArray(villages.value) && villages.value.length === 0)
 
-// Members and volunteers each absorb the `both` count, so the two figures
-// intentionally sum to more than the total: a person holding both roles is
-// counted in each role but only once in the total.
-const toDisplayCounts = (counts) => {
-  const member = counts?.member ?? 0
-  const volunteer = counts?.volunteer ?? 0
-  const both = counts?.both ?? 0
-  return {
-    members: member + both,
-    volunteers: volunteer + both,
-    total: member + volunteer + both,
-  }
-}
-
-const metaVillageCounts = computed(() => {
-  if (!Array.isArray(villages.value) || villages.value.length <= 1) return null
-  return villages.value.reduce(
-    (acc, v) => {
-      acc.member += v.personCounts?.member ?? 0
-      acc.volunteer += v.personCounts?.volunteer ?? 0
-      acc.both += v.personCounts?.both ?? 0
-      acc.open += v.srStatusCounts?.open ?? 0
-      acc.confirmed += v.srStatusCounts?.confirmed ?? 0
-      return acc
-    },
-    { member: 0, volunteer: 0, both: 0, open: 0, confirmed: 0 }
-  )
-})
+const metaVillageCounts = computed(() => aggregateVillageCounts(villages.value))
 
 const metaDisplayCounts = computed(() =>
   metaVillageCounts.value ? toDisplayCounts(metaVillageCounts.value) : null
@@ -287,7 +261,7 @@ h1 {
 }
 
 .people-value {
-  font-size: 3rem;
+  font-size: 2rem;
   font-weight: bold;
   line-height: 1;
   letter-spacing: -0.035em;
@@ -316,7 +290,7 @@ h1 {
 }
 
 .request-value {
-  font-size: 2rem;
+  font-size: 1.5rem;
   font-weight: bold;
   line-height: 1.1;
 }
@@ -419,10 +393,6 @@ h1 {
     align-items: end;
   }
 
-  .people-value {
-    font-size: 2.3rem;
-  }
-
   .people-label {
     font-size: 0.7rem;
     letter-spacing: 0.03em;
@@ -439,10 +409,6 @@ h1 {
   .request-block {
     padding: 6px 8px;
     border-radius: 6px;
-  }
-
-  .request-value {
-    font-size: 1.7rem;
   }
 }
 </style>
