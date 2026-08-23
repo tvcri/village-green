@@ -174,9 +174,6 @@ const navigateToVillage = (villageId) => {
 
 h1 {
   margin-top: 0;
-  font-size: 2.5rem;
-  font-weight: bold;
-  letter-spacing: -0.02em;
   color: var(--color-text-primary);
 }
 
@@ -264,7 +261,6 @@ h1 {
   font-size: 2rem;
   font-weight: bold;
   line-height: 1;
-  letter-spacing: -0.035em;
   color: var(--color-text-bright);
 }
 
@@ -297,8 +293,7 @@ h1 {
 
 .request-label {
   font-size: 0.85rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 600;
   text-transform: uppercase;
 }
 
