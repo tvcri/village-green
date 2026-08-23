@@ -4,9 +4,12 @@
  * Collapse the three role counts the API returns (member / volunteer / both)
  * into the two the card displays, each inclusive of `both`.
  *
- * `members` and `volunteers` deliberately sum to more than `total`: someone
- * holding both roles is counted once under each role, but only once in the
- * total. `both` is never displayed on its own.
+ * The three figures answer three different questions, so they are not an
+ * addition problem: "how many members?" does not mean "how many members who
+ * are not also volunteers". A village with 83 members and 65 volunteers, some
+ * of them the same people, has 132 participants — all three numbers true.
+ * Each person is counted once per role they hold, and once in the total.
+ * `both` is never displayed on its own.
  */
 export function toDisplayCounts (counts) {
   const member = counts?.member ?? 0

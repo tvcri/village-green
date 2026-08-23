@@ -8,9 +8,10 @@ describe('toDisplayCounts', () => {
   })
 
   it('counts a dual-role person once in the total, twice across the roles', () => {
-    // The card's most surprising property, and the reason it is documented:
-    // members + volunteers exceeds total whenever `both` is non-zero. A
-    // reviewer who "fixes" this to make the figures add up breaks it.
+    // Customer-requested, not an overcount: a dual-role person is a member
+    // AND a volunteer, and counting them under both is the answer the
+    // customer wants to each question. Subtracting `both` out of a role to
+    // make the figures reconcile would make their membership figure wrong.
     const { members, volunteers, total } = toDisplayCounts({ member: 0, volunteer: 0, both: 5 })
     expect({ members, volunteers, total }).toEqual({ members: 5, volunteers: 5, total: 5 })
     expect(members + volunteers).toBeGreaterThan(total)
