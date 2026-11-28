@@ -47,11 +47,11 @@ test('put then get a submission round-trips every writable column', async () => 
   const put = await putSub(id, row)
   assert.equal(put.status, 200)
   const got = await subById(id)
-  assert.deepEqual(got, { ...row, dateDecision: null })
+  assert.deepEqual(got, { ...row, decision: null })
   assert.deepEqual(put.json, got)
 })
 
-test('put ignores dateDecision in the body', async () => {
+test('put ignores decision in the body', async () => {
   const id = newId()
   assert.equal((await putSub(id, { ...fullRow(id), held: 'date' })).status, 200)
   const h = { kind: 'date', role: null, nameKey: null, villageId: null, rawName: null, submissionId: id, detail: { why: 'old' } }
@@ -61,9 +61,9 @@ test('put ignores dateDecision in the body', async () => {
   const res = await resolve(open.holdId, { accept: true })
   assert.equal(res.status, 200)
   assert.equal(res.json.state, 'open')
-  assert.equal((await subById(id)).dateDecision, 'accept')
-  assert.equal((await putSub(id, { ...fullRow(id), dateDecision: null })).status, 200)
-  assert.equal((await subById(id)).dateDecision, 'accept')
+  assert.equal((await subById(id)).decision, 'accept')
+  assert.equal((await putSub(id, { ...fullRow(id), decision: null })).status, 200)
+  assert.equal((await subById(id)).decision, 'accept')
   await putHolds([])
 })
 
@@ -104,7 +104,7 @@ test('a date hold on a submission id above 2^53 resolves without losing digits',
   const res = await resolve(open.holdId, { ignore: true })
   assert.equal(res.status, 200)
   assert.equal(res.json.submissionId, id)
-  assert.equal((await subById(id)).dateDecision, 'ignore')
+  assert.equal((await subById(id)).decision, 'ignore')
   await putHolds([])
   await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })
 })
@@ -240,7 +240,7 @@ test('a resolution is audited under the hold, naming the acting user', async () 
   await putHolds([])
 })
 
-test('a date resolution is audited as a dateDecision change', async () => {
+test('a date resolution is audited as a decision change', async () => {
   const id = newId()
   await putSub(id, { ...fullRow(id), held: 'date' })
   const h = { kind: 'date', role: null, nameKey: null, villageId: null, rawName: null, submissionId: id, detail: null }
@@ -250,11 +250,57 @@ test('a date resolution is audited as a dateDecision change', async () => {
   assert.equal((await resolve(open.holdId, { ignore: true })).status, 200)
   const rows = await auditRows('fcvHold', open.holdId)
   assert.deepEqual(rows.map(r => [r.userId, r.changes.diff]), [
-    [users.admin.userId, { dateDecision: { old: null, new: 'accept' } }],
-    [users.admin.userId, { dateDecision: { old: 'accept', new: 'ignore' } }],
+    [users.admin.userId, { decision: { old: null, new: 'accept' } }],
+    [users.admin.userId, { decision: { old: 'accept', new: 'ignore' } }],
   ])
   await putHolds([])
   await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })
+})
+
+test('ignoring one report of a name hold sets that report\'s decision, audited, and can be taken back', async () => {
+  const [id1, id2] = [newId(), newId()]
+  await putSub(id1, { ...fullRow(id1), held: 'name' })
+  await putSub(id2, { ...fullRow(id2), held: 'name' })
+  const h = nameHold({ detail: { candidates: [], submissionIds: [id1, id2] } })
+  await putHolds([h])
+  const open = await openOf(h)
+
+  assert.equal((await resolve(open.holdId, { submissionId: id1, ignore: true })).status, 200)
+  assert.equal((await subById(id1)).decision, 'ignore')
+  assert.equal((await subById(id2)).decision, null)
+  // The name itself stays unanswered and the hold open.
+  assert.equal((await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json.some(m => m.nameKey === h.nameKey), false)
+  assert.equal((await openOf(h)).state, 'open')
+
+  // Taking it back clears the decision; taking back a report that isn't ignored is refused.
+  assert.equal((await resolve(open.holdId, { submissionId: id1, ignore: false })).status, 200)
+  assert.equal((await subById(id1)).decision, null)
+  assert.equal((await resolve(open.holdId, { submissionId: id1, ignore: false })).status, 422)
+
+  const rows = await auditRows('fcvHold', open.holdId)
+  assert.deepEqual(rows.map(r => [r.userId, r.changes.diff]), [
+    [users.admin.userId, { reportDecision: { old: { submissionId: id1, decision: null }, new: { submissionId: id1, decision: 'ignore' } } }],
+    [users.admin.userId, { reportDecision: { old: { submissionId: id1, decision: 'ignore' }, new: { submissionId: id1, decision: null } } }],
+  ])
+  await putHolds([])
+  for (const id of [id1, id2]) await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })
+})
+
+test('a report-level answer names one of the hold\'s own reports', async () => {
+  const [mine, other] = [newId(), newId()]
+  await putSub(mine, { ...fullRow(mine), held: 'name' })
+  await putSub(other, { ...fullRow(other), held: 'name' })
+  const h = nameHold({ detail: { candidates: [], submissionIds: [mine] } })
+  await putHolds([h])
+  const open = await openOf(h)
+  assert.equal((await resolve(open.holdId, { submissionId: other, ignore: true })).status, 422)
+  assert.equal((await subById(other)).decision, null)
+  // A hold the sync wrote without its report list can't take one either.
+  const bare = nameHold()
+  await putHolds([h, bare])
+  assert.equal((await resolve((await openOf(bare)).holdId, { submissionId: mine, ignore: true })).status, 422)
+  await putHolds([])
+  for (const id of [mine, other]) await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })
 })
 
 test('a rejected resolution writes no audit row', async () => {

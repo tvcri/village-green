@@ -23,7 +23,7 @@ const SUBMISSION_COLUMNS = `${idStr('id')} AS id, ${ts('submittedAt')} AS submit
   volunteerFirst, volunteerLast, rawVolunteerName, volunteerEmail, ${idStr('volunteerPersonId')} AS volunteerPersonId,
   volunteerMatch, memberFirst, memberLast, rawMemberName, ${idStr('memberPersonId')} AS memberPersonId, memberMatch,
   DATE_FORMAT(visitDate, '%Y-%m-%d') AS visitDate, timeSpentMinutes, contactType, activityTypes, activityOther, notes,
-  DATE_FORMAT(reportingTag, '%Y-%m-%d') AS reportingTag, held, dateDecision`
+  DATE_FORMAT(reportingTag, '%Y-%m-%d') AS reportingTag, held, decision`
 
 module.exports.getState = async function () {
   const [[row]] = await dbUtils.pool.query(
@@ -47,7 +47,7 @@ const SUBMISSION_WRITE = [
 
 const FK_COLUMNS = { fk_fcv_volunteer: 'volunteerPersonId', fk_fcv_member: 'memberPersonId', fk_fcv_village: 'villageId' }
 
-// Upserts the sync's columns only: dateDecision* are never in the statement.
+// Upserts the sync's columns only: decision* are never in the statement.
 module.exports.putSubmission = async function (submissionId, body) {
   const row = validateSubmission(body, submissionId)
   if (row.submittedAt === null) throw new SmError.UnprocessableError('submittedAt is required')
@@ -160,18 +160,40 @@ module.exports.putHolds = async function (items) {
 
 // Records the answer; the sync carries it out on its next pass and closes the
 // hold. A name answer is remembered by (role, nameKey, village, 0 when the
-// form's village was unknown); a date answer is stored on the report.
+// form's village was unknown); a date answer, and an ignore of one of a name
+// hold's reports, is the report's decision. Ignoring one report leaves the
+// name unanswered: the sync drops that report from the hold, and closes the
+// hold once none are left.
 module.exports.resolveHold = async function (holdId, body, userId) {
   await dbUtils.retryOnDeadlock2({
     transactionFn: async (connection) => {
-      const [[hold]] = await connection.query(`SELECT holdId, kind, role, nameKey, villageId, ${idStr('submissionId')} AS submissionId, state
+      const [[hold]] = await connection.query(`SELECT holdId, kind, role, nameKey, villageId, ${idStr('submissionId')} AS submissionId, detail, state
          FROM fcv_hold WHERE holdId = ? FOR UPDATE`, [holdId])
       if (!hold) throw new SmError.NotFoundError(`no hold ${holdId}`)
       if (hold.state !== 'open') throw new SmError.ConflictError('this hold is closed')
       const answer = validateResolution(hold, body)
       let before
       let after
-      if (hold.kind === 'name') {
+      if (answer.kind === 'reportIgnore' || answer.kind === 'reportClear') {
+        // Only a report the sync listed on this hold (detail.submissionIds).
+        const listed = Array.isArray(hold.detail?.submissionIds) ? hold.detail.submissionIds.map(String) : []
+        if (!listed.includes(answer.submissionId)) {
+          throw new SmError.UnprocessableError(`report ${answer.submissionId} is not one of this hold's reports`)
+        }
+        const [[prior]] = await connection.query(
+          'SELECT decision FROM fcv_submission WHERE id = ? FOR UPDATE', [answer.submissionId])
+        if (!prior) throw new SmError.UnprocessableError(`no report ${answer.submissionId}`)
+        const decision = answer.kind === 'reportIgnore' ? 'ignore' : null
+        // Taking back only undoes an ignore; it never clears an accepted date.
+        if (answer.kind === 'reportClear' && prior.decision !== 'ignore') {
+          throw new SmError.UnprocessableError(`report ${answer.submissionId} is not ignored`)
+        }
+        await connection.query(
+          'UPDATE fcv_submission SET decision = ?, decidedAt = NOW(3), decidedUserId = ? WHERE id = ?',
+          [decision, userId, answer.submissionId])
+        before = { reportDecision: { submissionId: answer.submissionId, decision: prior.decision } }
+        after = { reportDecision: { submissionId: answer.submissionId, decision } }
+      } else if (hold.kind === 'name') {
         if (answer.kind === 'match') {
           const [[p]] = await connection.query('SELECT id FROM person WHERE id = ?', [answer.personId])
           if (!p) throw new SmError.UnprocessableError(`no person ${answer.personId}`)
@@ -192,13 +214,13 @@ module.exports.resolveHold = async function (holdId, body, userId) {
         after = { matchPersonId: answer.kind === 'match' ? answer.personId : null, matchIgnore: answer.kind === 'ignore' }
       } else {
         const [[prior]] = await connection.query(
-          'SELECT dateDecision FROM fcv_submission WHERE id = ? FOR UPDATE', [hold.submissionId])
+          'SELECT decision FROM fcv_submission WHERE id = ? FOR UPDATE', [hold.submissionId])
         if (!prior) throw new SmError.NotFoundError(`no report ${hold.submissionId}`)
         await connection.query(
-          'UPDATE fcv_submission SET dateDecision = ?, dateDecidedAt = NOW(3), dateDecidedUserId = ? WHERE id = ?',
+          'UPDATE fcv_submission SET decision = ?, decidedAt = NOW(3), decidedUserId = ? WHERE id = ?',
           [answer.kind, userId, hold.submissionId])
-        before = { dateDecision: prior.dateDecision }
-        after = { dateDecision: answer.kind }
+        before = { decision: prior.decision }
+        after = { decision: answer.kind }
       }
       await AuditService.record(connection, { entityType: 'fcvHold', entityId: holdId, action: 'update', userId, before, after })
     },

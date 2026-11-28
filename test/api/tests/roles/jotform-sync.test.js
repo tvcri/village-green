@@ -43,7 +43,7 @@ test('role 10 cannot write persons', async () => {
 test('fcv tables exist with the new columns', async () => {
   const [cols] = await withDb(c => c.query('SHOW COLUMNS FROM fcv_submission'))
   const names = cols.map(c => c.Field)
-  for (const f of ['held', 'jotformUpdatedAt', 'dateDecision']) assert.ok(names.includes(f), `has ${f}`)
+  for (const f of ['held', 'jotformUpdatedAt', 'decision']) assert.ok(names.includes(f), `has ${f}`)
   assert.ok(!names.includes('fuzzyMemberName'), 'fuzzyMemberName is gone')
   for (const t of ['fcv_name_match', 'fcv_hold']) {
     const [rows] = await withDb(c => c.query('SHOW TABLES LIKE ?', [t]))

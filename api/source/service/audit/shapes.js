@@ -244,7 +244,8 @@ const shapes = {
   // A staff answer to a JotForm sync hold (FcvSyncService.resolveHold). The
   // entity is the hold; the row is never read back through readShape: the
   // service records a hand-built before/after of what the answer changed
-  // (the remembered name match, or the report's dateDecision).
+  // (the remembered name match; a date hold's report decision; or, for one
+  // report of a name hold, reportDecision { submissionId, decision }).
   fcvHold: {
     table: 'fcv_hold',
     idColumn: 'holdId',

@@ -3608,8 +3608,8 @@ paths:
       summary: Store a report, replacing the sync's columns
       description: >-
         Inserts or updates the report by its JotForm submission id. Only the
-        sync's columns are written; a date decision made by staff is never
-        touched, and dateDecision in the body is ignored. A column left out of
+        sync's columns are written; a decision made by staff is never
+        touched, and decision in the body is ignored. A column left out of
         the body is stored as null.
       tags: [FcvSync]
       operationId: putFcvSyncSubmission
@@ -3703,10 +3703,14 @@ paths:
     post:
       summary: Answer a hold
       description: >-
-        A name hold takes { personId } (match the name to that person) or
-        { ignore: true }; a date hold takes { accept: true } or
-        { ignore: true }. The answer is remembered and the hold stays open
-        until the sync carries it out and closes it. A closed hold is a 409.
+        A name hold takes { personId } (match the name to that person),
+        { ignore: true } (ignore the name, in every report from that village
+        in that role), or { submissionId, ignore } (ignore one of the hold's
+        reports, or with ignore false take that back; the name stays open). A
+        date hold takes { accept: true } or { ignore: true }. The answer is
+        remembered and the hold stays open until the sync carries it out and
+        closes it. A closed hold is a 409; a report that is not one of the
+        hold's is a 422.
       tags: [FcvSync]
       operationId: createFcvSyncHoldResolution
       parameters:
@@ -3720,6 +3724,7 @@ paths:
               additionalProperties: false
               properties:
                 personId: { $ref: '#/components/schemas/StringIntId' }
+                submissionId: { $ref: '#/components/schemas/FcvBigId' }
                 ignore: { type: boolean }
                 accept: { type: boolean }
       responses:
@@ -4020,7 +4025,7 @@ components:
         notes: { type: string, nullable: true }
         reportingTag: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$', nullable: true }
         held: { type: string, maxLength: 16, nullable: true }
-        dateDecision: { type: string, nullable: true, description: Ignored. Staff set it through the resolution endpoint. }
+        decision: { type: string, nullable: true, description: "Staff's decision on the report, accept (its date) or ignore. Ignored in a PUT; staff set it through the resolution endpoint." }
     FcvSyncSubmission:
       allOf:
         - $ref: '#/components/schemas/FcvSyncSubmissionPut'
@@ -4028,7 +4033,7 @@ components:
           required: [id, submittedAt, jotformUpdatedAt, villageId, villageName, volunteerFirst, volunteerLast,
             rawVolunteerName, volunteerEmail, volunteerPersonId, volunteerMatch, memberFirst, memberLast,
             rawMemberName, memberPersonId, memberMatch, visitDate, timeSpentMinutes, contactType, activityTypes,
-            activityOther, notes, reportingTag, held, dateDecision]
+            activityOther, notes, reportingTag, held, decision]
     FcvSyncHoldPut:
       type: object
       additionalProperties: false

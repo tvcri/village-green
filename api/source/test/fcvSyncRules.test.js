@@ -25,11 +25,11 @@ test('holdSubjectKey: unknown kind or missing fields throw 422', () => {
   assert.throws(() => holdSubjectKey({ kind: 'date' }), unprocessable)
 })
 
-test('validateSubmission: strips dateDecision*, unknown keys; absent keys become null', () => {
-  const row = validateSubmission({ ...ok, held: 'date', dateDecision: 'accept', dateDecidedAt: 'x', dateDecidedUserId: 1, bogus: 1, villageId: '3' }, '6001')
-  assert.equal('dateDecision' in row, false)
-  assert.equal('dateDecidedAt' in row, false)
-  assert.equal('dateDecidedUserId' in row, false)
+test('validateSubmission: strips decision*, unknown keys; absent keys become null', () => {
+  const row = validateSubmission({ ...ok, held: 'date', decision: 'accept', decidedAt: 'x', decidedUserId: 1, bogus: 1, villageId: '3' }, '6001')
+  assert.equal('decision' in row, false)
+  assert.equal('decidedAt' in row, false)
+  assert.equal('decidedUserId' in row, false)
   assert.equal('bogus' in row, false)
   assert.equal(row.held, 'date')
   assert.equal(row.villageId, '3')
@@ -75,6 +75,17 @@ test('validateResolution: name hold', () => {
   assert.throws(() => validateResolution({ kind: 'name' }, { personId: '5', ignore: true }), unprocessable)
   assert.throws(() => validateResolution({ kind: 'name' }, { personId: '' }), unprocessable)
   assert.throws(() => validateResolution({ kind: 'name' }, null), unprocessable)
+})
+
+test('validateResolution: one report of a name hold', () => {
+  assert.deepEqual(validateResolution({ kind: 'name' }, { submissionId: '6001', ignore: true }), { kind: 'reportIgnore', submissionId: '6001' })
+  assert.deepEqual(validateResolution({ kind: 'name' }, { submissionId: '6001', ignore: false }), { kind: 'reportClear', submissionId: '6001' })
+  assert.throws(() => validateResolution({ kind: 'name' }, { submissionId: '6001' }), unprocessable)
+  assert.throws(() => validateResolution({ kind: 'name' }, { submissionId: '', ignore: true }), unprocessable)
+  assert.throws(() => validateResolution({ kind: 'name' }, { submissionId: '6001', personId: '5' }), unprocessable)
+  assert.throws(() => validateResolution({ kind: 'name' }, { ignore: false }), unprocessable)
+  // A date hold has one report: its own ignore covers it.
+  assert.throws(() => validateResolution({ kind: 'date' }, { submissionId: '6001', ignore: true }), unprocessable)
 })
 
 test('validateResolution: date hold', () => {

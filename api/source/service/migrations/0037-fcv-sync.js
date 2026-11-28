@@ -5,8 +5,8 @@ const MigrationHandler = require('./lib/MigrationHandler')
 // This migration gives it:
 //
 // - fcv_submission: the columns the sync keeps (JotForm's updated_at, the
-//   names as submitted, the reporting date, how each name matched, the hold
-//   and date decision). submittedAt already holds JotForm's created_at, so it
+//   names as submitted, the reporting date, how each name matched, the hold,
+//   and staff's decision on the report: accept its date, or ignore it). submittedAt already holds JotForm's created_at, so it
 //   is reused rather than duplicated. visitDate, timeSpentMinutes and
 //   contactType become nullable: a report with an unreadable value is stored
 //   with a hold instead of being refused. The two unused fuzzy* columns go.
@@ -57,9 +57,9 @@ const upMigration = [
      ADD COLUMN volunteerMatch varchar(16) NULL,
      ADD COLUMN memberMatch varchar(16) NULL,
      ADD COLUMN held varchar(16) NULL,
-     ADD COLUMN dateDecision varchar(8) NULL,
-     ADD COLUMN dateDecidedAt datetime(3) NULL,
-     ADD COLUMN dateDecidedUserId int NULL,
+     ADD COLUMN decision varchar(8) NULL,
+     ADD COLUMN decidedAt datetime(3) NULL,
+     ADD COLUMN decidedUserId int NULL,
      ADD KEY idx_held (held)`,
 
   `CREATE TABLE fcv_name_match (
@@ -105,9 +105,9 @@ const upMigration = [
 const downMigration = [
   `ALTER TABLE fcv_submission
      DROP KEY idx_held,
-     DROP COLUMN dateDecidedUserId,
-     DROP COLUMN dateDecidedAt,
-     DROP COLUMN dateDecision,
+     DROP COLUMN decidedUserId,
+     DROP COLUMN decidedAt,
+     DROP COLUMN decision,
      DROP COLUMN held,
      DROP COLUMN memberMatch,
      DROP COLUMN volunteerMatch,

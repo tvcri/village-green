@@ -5,7 +5,7 @@ const { UnprocessableError } = require('../utils/error')
 const HOLD_VALUES = [null, 'name', 'date', 'ignored', 'unreadable']
 const MATCH_VALUES = [null, 'remembered', 'email', 'name-village', 'name-elsewhere']
 const ID_COLUMNS = ['id', 'villageId', 'volunteerPersonId', 'memberPersonId']
-// fcv_submission columns the sync's PUT writes: all but dateDecision, dateDecidedAt, dateDecidedUserId
+// fcv_submission columns the sync's PUT writes: all but decision, decidedAt, decidedUserId
 const WRITABLE = [
   'id', 'villageId', 'villageName', 'volunteerPersonId', 'rawVolunteerName',
   'volunteerFirst', 'volunteerLast', 'volunteerEmail', 'memberPersonId',
@@ -73,7 +73,10 @@ function validateResolution(hold, body) {
     case 'name':
       if (only('personId', typeof b.personId === 'string' && b.personId !== '')) return { kind: 'match', personId: b.personId }
       if (only('ignore', b.ignore === true)) return { kind: 'ignore' }
-      throw new UnprocessableError('a name hold takes { personId } or { ignore: true }')
+      if (keys.length === 2 && typeof b.submissionId === 'string' && b.submissionId !== '' && typeof b.ignore === 'boolean') {
+        return { kind: b.ignore ? 'reportIgnore' : 'reportClear', submissionId: b.submissionId }
+      }
+      throw new UnprocessableError('a name hold takes { personId }, { ignore: true } or { submissionId, ignore }')
     case 'date':
       if (only('accept', b.accept === true)) return { kind: 'accept' }
       if (only('ignore', b.ignore === true)) return { kind: 'ignore' }
