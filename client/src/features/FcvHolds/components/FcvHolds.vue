@@ -3,8 +3,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
+import Tabs from 'primevue/tabs'
+import TabList from 'primevue/tablist'
+import Tab from 'primevue/tab'
 import FcvHoldCard from './FcvHoldCard.vue'
-import { GROUPS, answerFor, dateProblem, formatDate, indexNameMatches, reportsFor, roleLabel, searchTextOf } from '../lib/fcvHolds.js'
+import { answerFor, dateProblem, formatDate, indexNameMatches, reportsFor, roleLabel, searchTextOf } from '../lib/fcvHolds.js'
 import { getFcvHolds, getFcvNameMatches, getFcvSubmissions, resolveFcvHold } from '../api/fcvHoldApi.js'
 import { getPerson } from '../../PersonList/api/personApi.js'
 import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
@@ -15,8 +18,9 @@ defineOptions({ name: 'FcvHolds' })
 // place, held out of every Friends list until staff answer (VG-202611-528).
 // The sync (tvcri/vg-sync, src/jotform-vg) writes the holds and carries out
 // answers on its next pass; this page reads them and posts answers.
-// Side by side: the holds on the left, the chosen one's reports and answer
-// on the right.
+// Names and dates are different work (a search, a judgment on a date), so
+// each has its own tab. In a tab, the holds are on the left and the chosen
+// one's reports and answer on the right.
 const toast = useToast()
 const { hasPermission } = useCurrentUser()
 const canResolve = computed(() => hasPermission('fcv_sync:resolve'))
@@ -26,6 +30,22 @@ const STATES = [
   { value: 'closed', label: 'Closed' },
 ]
 const state = ref('open')
+
+// The tab staff last used, remembered in this browser.
+const TABS = [
+  { key: 'name', label: 'Names' },
+  { key: 'date', label: 'Dates' },
+]
+const TAB_KEY = 'vg.fcvHolds.tab'
+const readTab = () => {
+  try { return localStorage.getItem(TAB_KEY) === 'date' ? 'date' : 'name' }
+  catch { return 'name' }
+}
+const tab = ref(readTab())
+watch(tab, (v) => {
+  try { localStorage.setItem(TAB_KEY, v) }
+  catch { /* the tab just isn't remembered */ }
+})
 const search = ref('')
 const holds = ref([])
 const reportsById = ref(new Map())
@@ -64,6 +84,11 @@ async function load () {
   finally {
     if (seq === loadSeq) {
       loading.value = false
+      // The first time, don't open on an empty tab when the other has work.
+      if (!loaded.value && !inTab(tab.value).length) {
+        const other = TABS.find(t => t.key !== tab.value).key
+        if (inTab(other).length) tab.value = other
+      }
       loaded.value = true
     }
   }
@@ -103,15 +128,14 @@ const visible = computed(() => {
 
 // The API's order. An answered hold keeps its place (marked Answered) until
 // the sync closes it, so the list doesn't shift under staff as they work.
-const groups = computed(() => GROUPS
-  .filter(g => g.key !== 'engineer')
-  .map(g => ({ ...g, rows: visible.value.filter(r => r.hold.kind === g.key) }))
-  .filter(g => g.rows.length))
+// Each tab's count follows the filter, so a match on the other tab shows.
+const inTab = (key) => visible.value.filter(r => r.hold.kind === key)
+const tabCounts = computed(() => Object.fromEntries(TABS.map(t => [t.key, inTab(t.key).length])))
+const ordered = computed(() => inTab(tab.value))
 const engineerCount = computed(() => rows.value.filter(r => r.hold.kind === 'unreadable').length)
 const waitingCount = computed(() => rows.value.filter(r => r.hold.kind !== 'unreadable' && !r.answer).length)
-const ordered = computed(() => groups.value.flatMap(g => g.rows))
 
-// The chosen hold. Starts on the first unanswered one.
+// The chosen hold, in the current tab. Starts on the first unanswered one.
 const selectedId = ref(null)
 const selected = computed(() => ordered.value.find(r => r.hold.holdId === selectedId.value)
   ?? ordered.value.find(r => !r.answer) ?? ordered.value[0] ?? null)
@@ -179,31 +203,37 @@ async function act (row, action, payload) {
       <span v-if="loaded && state === 'open'" class="tally">{{ waitingCount }} waiting for an answer</span>
     </div>
 
-    <div v-if="loaded && !groups.length" class="empty">
-      {{ state === 'open' && !search ? 'Nothing waiting. Every report is on the Friends lists.' : 'Nothing here.' }}
+    <Tabs v-model:value="tab" class="kind-tabs">
+      <TabList>
+        <Tab v-for="t in TABS" :key="t.key" :value="t.key">
+          {{ t.label }} <span v-if="loaded" class="count">{{ tabCounts[t.key] }}</span>
+        </Tab>
+      </TabList>
+    </Tabs>
+
+    <div v-if="loaded && !ordered.length" class="empty">
+      <template v-if="search">Nothing here matches the filter.</template>
+      <template v-else-if="state === 'open'">{{ tab === 'name' ? 'No names waiting.' : 'No dates waiting.' }}</template>
+      <template v-else>Nothing closed yet.</template>
     </div>
 
-    <div v-else-if="groups.length" class="split">
-      <nav class="pick" aria-label="Holds">
-        <template v-for="g in groups" :key="g.key">
-          <h2 class="pick-head">{{ g.title }} <span class="count">{{ g.rows.length }}</span></h2>
-          <button v-for="r in g.rows" :key="r.hold.holdId" type="button" class="pick-item"
-            :class="{ on: selected?.hold.holdId === r.hold.holdId, done: r.answer }"
-            :aria-current="selected?.hold.holdId === r.hold.holdId ? 'true' : undefined"
-            @click="selectedId = r.hold.holdId">
-            <span class="pick-title">{{ listTitle(r) }}</span>
-            <span class="pick-sub">{{ listSub(r) }}</span>
-            <span v-if="r.answer && state === 'open'" class="pick-badge">Answered</span>
-          </button>
-        </template>
+    <div v-else-if="ordered.length" class="split">
+      <nav class="pick" :aria-label="tab === 'name' ? 'Names' : 'Dates'">
+        <button v-for="r in ordered" :key="r.hold.holdId" type="button" class="pick-item"
+          :class="{ on: selected?.hold.holdId === r.hold.holdId, done: r.answer }"
+          :aria-current="selected?.hold.holdId === r.hold.holdId ? 'true' : undefined"
+          @click="selectedId = r.hold.holdId">
+          <span class="pick-title">{{ listTitle(r) }}</span>
+          <span class="pick-sub">{{ listSub(r) }}</span>
+          <span v-if="r.answer && state === 'open'" class="pick-badge">Answered</span>
+        </button>
       </nav>
       <section v-if="selected" class="pane" aria-live="polite">
         <FcvHoldCard :hold="selected.hold" :reports="selected.reports" :answer="selected.answer"
           :answer-name="selected.answerName" :village-name="selected.villageName" :can-resolve="canResolve"
-:act="(a, p) => act(selected, a, p)" />
+          :act="(a, p) => act(selected, a, p)" />
       </section>
     </div>
-
 
     <p v-if="loaded && engineerCount" class="engineer">
       {{ engineerCount }} {{ engineerCount === 1 ? 'report' : 'reports' }} the sync couldn’t read
@@ -257,6 +287,8 @@ h1 { margin: 0; color: var(--color-text-primary); }
   font-variant-numeric: tabular-nums;
 }
 
+.kind-tabs :deep(.p-tablist-tab-list) { background: transparent; }
+.kind-tabs .count { margin-left: 0.4rem; }
 .split {
   display: grid;
   grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
@@ -267,7 +299,7 @@ h1 { margin: 0; color: var(--color-text-primary); }
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  max-height: calc(100vh - 14rem);
+  max-height: calc(100vh - 17rem);
   overflow: auto;
   border: 1px solid var(--p-content-border-color);
   border-radius: 8px;
@@ -275,17 +307,6 @@ h1 { margin: 0; color: var(--color-text-primary); }
   padding: 0.5rem;
   position: sticky;
   top: 1rem;
-}
-.pick-head {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--p-text-muted-color);
-  font-weight: 600;
-  margin: 0.5rem 0.4rem 0.25rem;
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
 }
 .pick-item {
   display: grid;

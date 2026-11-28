@@ -3,22 +3,6 @@
 // answers on its next pass; the page reads holds, reports and remembered
 // answers, and posts answers.
 
-export const GROUPS = [
-  {
-    key: 'name',
-    title: 'Names the sync couldn’t match',
-  },
-  {
-    key: 'date',
-    title: 'Dates to check',
-  },
-  {
-    key: 'engineer',
-    title: 'For the developer',
-  },
-]
-
-
 // The remembered-answer key, as the sync and VG build it: role, village (''
 // for none) and the normalized typed name.
 const matchKey = (role, villageId, nameKey) => `${role}|${villageId ?? ''}|${nameKey}`
