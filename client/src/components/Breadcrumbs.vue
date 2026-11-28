@@ -173,6 +173,7 @@ const breadcrumbs = computed(() => {
     { label: 'Friends', name: 'meta-friends' },
     { label: 'Mailing Labels', name: 'meta-mailing-labels' },
     { label: 'LGL sync', name: 'meta-sync-holds' },
+    { label: 'JotForm sync', name: 'meta-fcv-holds' },
   ]
   const otherMetaSections = (current) => META_SECTIONS
     .filter(s => s.name !== current)
@@ -249,6 +250,10 @@ const breadcrumbs = computed(() => {
     case 'meta-sync-holds':
       crumbs.push({ label: 'Hub', route: { name: 'meta' }, siblings: metaSiblings })
       crumbs.push({ label: 'LGL sync', siblings: otherMetaSections('meta-sync-holds') })
+      break
+    case 'meta-fcv-holds':
+      crumbs.push({ label: 'Hub', route: { name: 'meta' }, siblings: metaSiblings })
+      crumbs.push({ label: 'JotForm sync', siblings: otherMetaSections('meta-fcv-holds') })
       break
     case 'friends':
       crumbs.push({ label: 'Friends', siblings: getSiblings('friends', { villageId: vId }) })

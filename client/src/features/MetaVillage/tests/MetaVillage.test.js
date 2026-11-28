@@ -42,10 +42,19 @@ describe('Hub page', () => {
   })
 
   it('drops a card whose every button the user lacks permission for', () => {
-    granted.has = (p) => p !== 'sync:read'
+    granted.has = (p) => p !== 'sync:read' && p !== 'fcv_sync:read'
     renderHub()
     expect(screen.queryByRole('heading', { name: 'Integrations' })).toBeNull()
     expect(screen.queryByText('LGL sync')).toBeNull()
+    expect(screen.queryByText('JotForm sync')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Reporting' })).toBeInTheDocument()
+  })
+
+  it('shows only the sync buttons the user may use', () => {
+    granted.has = (p) => p !== 'sync:read'
+    renderHub()
+    expect(screen.getByRole('heading', { name: 'Integrations' })).toBeInTheDocument()
+    expect(screen.queryByText('LGL sync')).toBeNull()
+    expect(screen.getByText('JotForm sync')).toBeInTheDocument()
   })
 })
