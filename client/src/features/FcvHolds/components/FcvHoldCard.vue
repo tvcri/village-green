@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import FcvPersonSearch from './FcvPersonSearch.vue'
-import { dateProblem, formatDate, roleLabel } from '../lib/fcvHolds.js'
+import { allReportsIgnored, dateProblem, formatDate, reportTally, roleLabel } from '../lib/fcvHolds.js'
 
 // One hold, its reports, and everything needed to answer it.
 // `act(action, payload)` posts the answer and rejects
@@ -20,8 +20,15 @@ const props = defineProps({
 const open = computed(() => props.hold.state === 'open')
 const isName = computed(() => props.hold.kind === 'name')
 const role = computed(() => roleLabel(props.hold.role))
-const count = computed(() => props.hold.detail?.reportCount ?? props.reports?.length ?? 0)
-const reportWord = computed(() => (count.value === 1 ? 'report' : 'reports'))
+// Reports still waiting on the name, and those staff ignored one by one.
+const tally = computed(() => reportTally(props.hold, props.reports))
+const count = computed(() => tally.value.waiting)
+const allIgnored = computed(() => allReportsIgnored(props.hold, props.reports))
+const tallyLine = computed(() => {
+  const { waiting, ignored } = tally.value
+  const w = `${waiting} ${waiting === 1 ? 'report' : 'reports'}`
+  return ignored ? `${w} waiting, ${ignored} ignored` : w
+})
 const span = computed(() => {
   const a = formatDate(props.hold.detail?.firstVisit)
   const b = formatDate(props.hold.detail?.lastVisit)
@@ -55,8 +62,10 @@ const answerText = computed(() => {
 const canAnswer = computed(() => props.canResolve && open.value && (!answered.value || changing.value))
 
 const ignoreLabel = computed(() => (isName.value ? 'Ignore this name' : 'Ignore the report'))
-const ignoreConsequence = computed(() => (isName.value
-  ? `${count.value === 1 ? 'Its report' : `All ${count.value} of its reports`} will be left out of every Friends list and download, even where the other name on a report is real, and so will later reports with this name.${count.value > 1 ? ' To leave out only some reports, use Ignore on their rows instead.' : ''}`
+const ignoreConsequence = computed(() => (isName.value && count.value === 0
+  ? 'Nothing is waiting on this name: all its reports are ignored. Ignoring the name closes this, and later reports with this name will be left out of every Friends list and download.'
+  : isName.value
+  ? `${tally.value.ignored ? (count.value === 1 ? 'Its one waiting report' : `Its ${count.value} waiting reports`) : (count.value === 1 ? 'Its report' : `All ${count.value} of its reports`)} will be left out of every Friends list and download, even where the other name on a report is real, and so will later reports with this name.${count.value > 1 ? ' To leave out only some reports, use Ignore on their rows instead.' : ''}`
   : 'The report will be left out of every Friends list and download.'))
 
 // One report of a name hold: ignore it, or take that back, while the name
@@ -88,7 +97,7 @@ async function run (action, payload) {
       <template v-if="isName">
         <h3><span class="typed">“{{ hold.rawName }}”</span>, {{ role }}</h3>
         <p class="sub">
-          Form says {{ villageName ?? 'no village' }} · <strong>{{ count }} {{ reportWord }}</strong><span v-if="span">, {{ span }}</span>
+          Form says {{ villageName ?? 'no village' }} · <strong>{{ tallyLine }}</strong><span v-if="span">, {{ span }}</span>
           <template v-if="hold.detail?.email"> · email on the form: {{ hold.detail.email }}</template>
         </p>
       </template>
@@ -110,6 +119,11 @@ async function run (action, payload) {
       <span>{{ answerText }}.</span>
       <span v-if="open" class="muted">The sync carries it out within 5 minutes.</span>
       <Button v-if="open && canResolve && !changing" label="Change" size="small" text @click="changing = true" />
+    </p>
+    <p v-else-if="allIgnored" class="answer">
+      <span class="pill done">All reports ignored</span>
+      <span>Nothing is waiting on this name.</span>
+      <span class="muted">Undo a report below, or match or ignore the name to close this.</span>
     </p>
     <p v-else-if="!open" class="answer">
       <span class="pill done">Closed</span>
@@ -150,12 +164,16 @@ async function run (action, payload) {
         </table>
       </div>
       <p v-if="reports?.some(r => r.decision === 'ignore') && open" class="muted">
-        Ignored reports leave this list when the sync next runs.
+        Ignored reports stay listed, so they can be undone, until the name is matched or ignored.
       </p>
       <div v-if="confirmingReport" class="confirm" role="group" aria-label="Confirm ignoring the report">
         <p>
           <strong>Ignore {{ describeReport(confirmingReport) }}?</strong>
-          It will be left out of every Friends list and download. “{{ hold.rawName }}” stays here for its other reports.
+          It will be left out of every Friends list and download.
+          <template v-if="count === 1 && confirmingReport.decision !== 'ignore'">
+            That leaves nothing waiting on “{{ hold.rawName }}”. It stays here, so you can undo, until you match or ignore the name.
+          </template>
+          <template v-else>“{{ hold.rawName }}” stays here for its other reports.</template>
         </p>
         <div class="bar">
           <Button label="Ignore the report" severity="danger" size="small" :disabled="busy"

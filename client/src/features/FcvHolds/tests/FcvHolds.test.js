@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import PrimeVue from 'primevue/config'
 import FcvHolds from '../components/FcvHolds.vue'
-import { getFcvHolds } from '../api/fcvHoldApi.js'
+import { getFcvHolds, getFcvSubmissions } from '../api/fcvHoldApi.js'
 
 const toastAdd = vi.hoisted(() => vi.fn())
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
@@ -87,11 +87,24 @@ describe('FcvHolds answers', () => {
     vi.mocked(getFcvHolds).mockResolvedValue([hold])
     vi.mocked(getPersons).mockResolvedValue([{ personId: '42', fullName: 'Currie, Robert, Jr.', memberStatus: 'Active' }])
     vi.mocked(getPerson).mockResolvedValue({ personId: '42', fullName: 'Currie, Robert, Jr.', displayName: 'Robert Currie Jr.' })
-    const { findByRole, findByText } = render(FcvHolds, { global: { plugins: [PrimeVue] } })
+    const { findByRole } = render(FcvHolds, { global: { plugins: [PrimeVue] } })
     await fireEvent.click(await findByRole('button', { name: /Currie, Robert, Jr\./ }))
     await waitFor(() => expect(toastAdd).toHaveBeenCalled())
     expect(toastAdd.mock.calls.at(-1)[0].detail).toMatch(/will match Robert Currie Jr\./)
     expect(getPerson).toHaveBeenCalledWith('42')
+  })
+})
+
+describe('FcvHolds all-ignored names', () => {
+  it('neither counts nor opens on a name whose every report is ignored', async () => {
+    const done = { ...name('1', 'Ann Gone'), detail: { candidates: [], reportCount: 0, ignoredCount: 2, submissionIds: ['71', '72'] } }
+    vi.mocked(getFcvHolds).mockResolvedValue([done, name('2', 'Jon Doe')])
+    vi.mocked(getFcvSubmissions).mockResolvedValue([{ id: '71', decision: 'ignore' }, { id: '72', decision: 'ignore' }])
+    const { getByText, findByText, container } = render(FcvHolds, { global: { plugins: [PrimeVue] } })
+    expect(await findByText('1 waiting for an answer')).toBeTruthy()
+    expect(container.querySelector('.pick-item[aria-current="true"] .pick-title').textContent).toBe('Jon Doe')
+    expect(getByText('All reports ignored', { selector: '.pick-badge' })).toBeTruthy()
+    expect(getByText(/2 ignored/, { selector: '.pick-sub' })).toBeTruthy()
   })
 })
 

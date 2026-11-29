@@ -65,6 +65,26 @@ describe('FcvHoldCard', () => {
     expect(act).toHaveBeenCalledWith('unignoreReport', { submissionId: '12' })
   })
 
+  it('says an all-ignored name has nothing waiting, and still offers Undo and Ignore the name', async () => {
+    const both = reports.map(r => ({ ...r, decision: 'ignore' }))
+    const { getByRole, getByText, getAllByText, queryByText } = mount({ hold: nameHold, reports: both })
+    expect(getAllByText('All reports ignored').length).toBeGreaterThan(0)
+    expect(getByText('0 reports waiting, 2 ignored')).toBeTruthy()
+    expect(getByText(/Ignored reports stay listed, so they can be undone/)).toBeTruthy()
+    expect(queryByText(/leave this list/)).toBeNull()
+    expect(getByRole('button', { name: 'Undo ignoring the Oct 2, 2026 report (Jane Roe with XXX)' })).toBeTruthy()
+    await fireEvent.click(getByRole('button', { name: 'Ignore this name' }))
+    expect(getByText(/Nothing is waiting on this name: all its reports are ignored/)).toBeTruthy()
+    expect(queryByText(/All 0 of its reports/)).toBeNull()
+  })
+
+  it('warns that ignoring the last waiting report leaves nothing waiting on the name', async () => {
+    const oneLeft = [reports[0], { ...reports[1], decision: 'ignore' }]
+    const { getByRole, getByText } = mount({ hold: nameHold, reports: oneLeft })
+    await fireEvent.click(getByRole('button', { name: 'Ignore the Oct 2, 2026 report (Jane Roe with XXX)' }))
+    expect(getByText(/That leaves nothing waiting on “XXX”/)).toBeTruthy()
+  })
+
   it('offers no report-level ignore on a date hold or a closed hold', () => {
     const { queryByRole } = mount({ hold: { ...nameHold, state: 'closed' }, reports })
     expect(queryByRole('button', { name: /^Ignore the Oct/ })).toBeNull()

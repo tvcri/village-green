@@ -7,7 +7,7 @@ import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
 import FcvHoldCard from './FcvHoldCard.vue'
-import { answerFor, dateProblem, formatDate, indexNameMatches, reportsFor, roleLabel, searchTextOf } from '../lib/fcvHolds.js'
+import { allReportsIgnored, answerFor, dateProblem, formatDate, indexNameMatches, reportTally, reportsFor, roleLabel, searchTextOf } from '../lib/fcvHolds.js'
 import { getFcvHolds, getFcvNameMatches, getFcvSubmissions, resolveFcvHold } from '../api/fcvHoldApi.js'
 import { getPerson } from '../../PersonList/api/personApi.js'
 import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
@@ -117,6 +117,8 @@ const rows = computed(() => holds.value.map(hold => {
     villageName,
     answer,
     answerName: answer?.kind === 'match' ? personNames.value.get(answer.personId) ?? null : null,
+    tally: reportTally(hold, reports),
+    allIgnored: allReportsIgnored(hold, reports),
     text: searchTextOf(hold, reports, villageName),
   }
 }))
@@ -133,21 +135,28 @@ const inTab = (key) => visible.value.filter(r => r.hold.kind === key)
 const tabCounts = computed(() => Object.fromEntries(TABS.map(t => [t.key, inTab(t.key).length])))
 const ordered = computed(() => inTab(tab.value))
 const engineerCount = computed(() => rows.value.filter(r => r.hold.kind === 'unreadable').length)
-const waitingCount = computed(() => rows.value.filter(r => r.hold.kind !== 'unreadable' && !r.answer).length)
+// Waiting: unanswered, and something still waits on it (not a name whose
+// every report was ignored).
+const isWaiting = (r) => !r.answer && !r.allIgnored
+const waitingCount = computed(() => rows.value.filter(r => r.hold.kind !== 'unreadable' && isWaiting(r)).length)
 
 // The chosen hold, in the current tab. Starts on the first unanswered one.
 const selectedId = ref(null)
 const selected = computed(() => ordered.value.find(r => r.hold.holdId === selectedId.value)
-  ?? ordered.value.find(r => !r.answer) ?? ordered.value[0] ?? null)
+  ?? ordered.value.find(isWaiting) ?? ordered.value[0] ?? null)
 function nextWaitingAfter (holdId) {
   const list = ordered.value
   const i = list.findIndex(r => r.hold.holdId === holdId)
-  return [...list.slice(i + 1), ...list.slice(0, Math.max(i, 0))].find(r => !r.answer)?.hold.holdId ?? holdId
+  return [...list.slice(i + 1), ...list.slice(0, Math.max(i, 0))].find(isWaiting)?.hold.holdId ?? holdId
 }
 
+const tallyText = ({ waiting, ignored }) => [
+  waiting || !ignored ? `${waiting} ${waiting === 1 ? 'report' : 'reports'}` : null,
+  ignored ? `${ignored} ignored` : null,
+].filter(Boolean).join(', ')
 const listTitle = (r) => (r.hold.kind === 'name' ? r.hold.rawName : `Visit ${formatDate(r.hold.detail?.visitDate)}`)
 const listSub = (r) => (r.hold.kind === 'name'
-  ? [roleLabel(r.hold.role), r.villageName, `${r.hold.detail?.reportCount ?? 0} ${r.hold.detail?.reportCount === 1 ? 'report' : 'reports'}`]
+  ? [roleLabel(r.hold.role), r.villageName, tallyText(r.tally)]
   : [r.villageName, dateProblem(r.hold)]).filter(Boolean).join(' · ')
 
 async function act (row, action, payload) {
@@ -228,12 +237,13 @@ async function act (row, action, payload) {
     <div v-else-if="ordered.length" class="split">
       <nav class="pick" :aria-label="tab === 'name' ? 'Names' : 'Dates'">
         <button v-for="r in ordered" :key="r.hold.holdId" type="button" class="pick-item"
-          :class="{ on: selected?.hold.holdId === r.hold.holdId, done: r.answer }"
+          :class="{ on: selected?.hold.holdId === r.hold.holdId, done: r.answer || r.allIgnored }"
           :aria-current="selected?.hold.holdId === r.hold.holdId ? 'true' : undefined"
           @click="selectedId = r.hold.holdId">
           <span class="pick-title">{{ listTitle(r) }}</span>
           <span class="pick-sub">{{ listSub(r) }}</span>
           <span v-if="r.answer && state === 'open'" class="pick-badge">Answered</span>
+          <span v-else-if="r.allIgnored" class="pick-badge">All reports ignored</span>
         </button>
       </nav>
       <section v-if="selected" class="pane" aria-live="polite">

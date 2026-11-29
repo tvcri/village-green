@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  answerFor, daysLate, dateProblem, formatDate, indexNameMatches, initialSearch, mergeResults,
-  reportsFor, searchQueries, statusLine, withRole,
+  allReportsIgnored, answerFor, daysLate, dateProblem, formatDate, indexNameMatches, initialSearch, mergeResults,
+  reportTally, reportsFor, searchQueries, statusLine, withRole,
 } from '../lib/fcvHolds.js'
 
 const nameHold = (o = {}) => ({
@@ -100,5 +100,22 @@ describe('person search', () => {
   it('describes a result', () => {
     expect(statusLine({ village: { name: 'Westerly' }, memberStatus: 'Dropped', deceased: true }, 'member'))
       .toBe('Westerly · Dropped member · Deceased')
+  })
+})
+
+describe('reportTally / allReportsIgnored', () => {
+  const r = (id, decision = null) => ({ id, decision })
+  it('counts from the loaded reports, so an ignore shows before the next pass', () => {
+    expect(reportTally(nameHold(), [r('11'), r('12', 'ignore')])).toEqual({ waiting: 1, ignored: 1 })
+  })
+  it('falls back to the sync\'s counts without reports', () => {
+    expect(reportTally(nameHold({ detail: { reportCount: 0, ignoredCount: 3 } }), null)).toEqual({ waiting: 0, ignored: 3 })
+  })
+  it('is all-ignored only for an open name hold with ignores and nothing waiting', () => {
+    const both = [r('11', 'ignore'), r('12', 'ignore')]
+    expect(allReportsIgnored(nameHold(), both)).toBe(true)
+    expect(allReportsIgnored(nameHold(), [r('11'), r('12', 'ignore')])).toBe(false)
+    expect(allReportsIgnored(nameHold({ state: 'closed' }), both)).toBe(false)
+    expect(allReportsIgnored(nameHold({ detail: { reportCount: 0 } }), null)).toBe(false)
   })
 })

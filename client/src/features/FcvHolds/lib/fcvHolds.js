@@ -37,6 +37,28 @@ export function reportsFor (hold, reportsById) {
   return ids.map(id => reportsById.get(String(id))).filter(Boolean)
 }
 
+// How many of a name hold's reports still wait on the name, and how many
+// staff ignored one by one. The sync keeps listing ignored reports (so Undo
+// works while the hold is open) and counts them apart in detail.ignoredCount.
+// The loaded reports win when they are there: they show an ignore at once,
+// before the sync's next pass recounts.
+export function reportTally (hold, reports) {
+  if (Array.isArray(reports) && reports.length) {
+    const ignored = reports.filter(r => r.decision === 'ignore').length
+    return { waiting: reports.length - ignored, ignored }
+  }
+  return { waiting: hold.detail?.reportCount ?? 0, ignored: hold.detail?.ignoredCount ?? 0 }
+}
+
+// An open name hold whose every report staff ignored: nothing waits on the
+// name, so it doesn't count as waiting. It stays open until the name is
+// matched or ignored, or JotForm edits or deletes its reports.
+export function allReportsIgnored (hold, reports) {
+  if (hold.kind !== 'name' || hold.state !== 'open') return false
+  const { waiting, ignored } = reportTally(hold, reports)
+  return waiting === 0 && ignored > 0
+}
+
 // Civil dates (YYYY-MM-DD, or JotForm's 'YYYY-MM-DD HH:MM:SS' Eastern wall
 // clock): never through a local-time Date.
 const civil = (s) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null)
