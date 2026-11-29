@@ -3990,12 +3990,12 @@ components:
     FcvBigId:
       description: A JotForm submission id (a 19-digit number), as a string.
       type: string
-      pattern: ^[0-9]{1,20}$
+      pattern: ^[0-9]{1,19}$
     FcvBigIdNullable:
       description: A JotForm submission id, or null.
       type: string
       nullable: true
-      pattern: ^[0-9]{1,20}$
+      pattern: ^[0-9]{1,19}$
     FcvSyncSubmissionPut:
       type: object
       additionalProperties: false

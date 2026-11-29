@@ -37,7 +37,7 @@ const ROLE_ID = 10
 const PERMISSIONS = [
   'person:read', 'member:read', 'member:read_inactive',
   'volunteer:read', 'volunteer:read_inactive', 'village:read',
-  'fcv_sync:read', 'fcv_sync:write',
+  'fcv_hold:read', 'fcv_hold:write',
 ]
 
 const upMigration = [

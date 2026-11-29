@@ -7,7 +7,7 @@ const { hasPermission } = require('../utils/authz')
 // /friends/sync: the JotForm sync's endpoints, and the staff resolution of its
 // holds. Checked federation-wide: the sync is not village-scoped.
 function assertFcvSync (userObject, access) {
-  if (!hasPermission(userObject, `fcv_sync:${access}`)) throw new SmError.PrivilegeError()
+  if (!hasPermission(userObject, `fcv_hold:${access}`)) throw new SmError.PrivilegeError()
 }
 
 module.exports.getFcvSyncState = async function (req, res, next) {

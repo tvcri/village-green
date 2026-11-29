@@ -7,7 +7,7 @@ import { persons } from '../../setup/fixtures.js'
 
 // Role 10, JotForm Sync (migration 0037): the vg-sync JotForm service account.
 // It reads persons, with inactive members and volunteers (reports name former
-// members), and writes Friendly Calls & Visits reports through fcv_sync:*.
+// members), and writes Friendly Calls & Visits reports through fcv_hold:*.
 // member:read and volunteer:read are there because a person is hidden from a
 // caller who cannot read any of the person's associations.
 const jfToken = tokens.users.jotform
@@ -21,7 +21,7 @@ test('role 10 exists with exactly eight permissions', async () => {
   assert.equal(role.isSystem, 1)
   const [perms] = await withDb(c => c.query('SELECT permission FROM role_permission WHERE roleId = 10 ORDER BY permission'))
   assert.deepEqual(perms.map(p => p.permission), [
-    'fcv_sync:read', 'fcv_sync:write', 'member:read', 'member:read_inactive',
+    'fcv_hold:read', 'fcv_hold:write', 'member:read', 'member:read_inactive',
     'person:read', 'village:read', 'volunteer:read', 'volunteer:read_inactive',
   ])
 })

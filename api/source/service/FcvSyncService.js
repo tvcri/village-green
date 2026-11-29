@@ -184,6 +184,12 @@ module.exports.resolveHold = async function (holdId, body, userId) {
           'SELECT decision FROM fcv_submission WHERE id = ? FOR UPDATE', [answer.submissionId])
         if (!prior) throw new SmError.UnprocessableError(`no report ${answer.submissionId}`)
         const decision = answer.kind === 'reportIgnore' ? 'ignore' : null
+        // One decision column serves both kinds of hold. An accepted date is
+        // never overwritten from a name hold, so an ignore and its undo cannot
+        // lose it; staff can ignore the name instead.
+        if (answer.kind === 'reportIgnore' && prior.decision === 'accept') {
+          throw new SmError.UnprocessableError(`report ${answer.submissionId} has an accepted date; ignore the name instead`)
+        }
         // Taking back only undoes an ignore; it never clears an accepted date.
         if (answer.kind === 'reportClear' && prior.decision !== 'ignore') {
           throw new SmError.UnprocessableError(`report ${answer.submissionId} is not ignored`)

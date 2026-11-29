@@ -7,7 +7,7 @@ import { auditRows } from '../audit/lib.js'
 
 // /friends/sync/*: the JotForm sync's endpoints (reports, remembered names,
 // holds) and the staff resolution of a hold. Reads and the sync's writes are
-// for the jotform service account; the resolution needs fcv_sync:resolve,
+// for the jotform service account; the resolution needs fcv_hold:resolve,
 // which only the admin role holds today.
 const jf = tokens.users.jotform
 const admin = tokens.users.admin
@@ -284,6 +284,27 @@ test('ignoring one report of a name hold sets that report\'s decision, audited, 
   ])
   await putHolds([])
   for (const id of [id1, id2]) await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })
+})
+
+test('a report whose date was accepted cannot be ignored from a name hold', async () => {
+  const id = newId()
+  await putSub(id, { ...fullRow(id), held: 'date' })
+  const d = { kind: 'date', role: null, nameKey: null, villageId: null, rawName: null, submissionId: id, detail: null }
+  await putHolds([d])
+  assert.equal((await resolve((await openOf(d)).holdId, { accept: true })).status, 200)
+  // The report later turns up on a name hold (say its names were edited in JotForm).
+  const h = nameHold({ detail: { candidates: [], submissionIds: [id] } })
+  await putHolds([h])
+  const r = await resolve((await openOf(h)).holdId, { submissionId: id, ignore: true })
+  assert.equal(r.status, 422)
+  assert.equal((await subById(id)).decision, 'accept')
+  await putHolds([])
+  await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })
+})
+
+test('a submission id longer than 19 digits is 400, not 500', async () => {
+  const r = await putSub('99999999999999999999', fullRow('99999999999999999999'))
+  assert.equal(r.status, 400)
 })
 
 test('a report-level answer names one of the hold\'s own reports', async () => {
