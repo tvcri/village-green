@@ -42,7 +42,7 @@ describe('Hub page', () => {
   })
 
   it('drops a card whose every button the user lacks permission for', () => {
-    granted.has = (p) => p !== 'sync:read' && p !== 'fcv_sync:read'
+    granted.has = (p) => p !== 'sync:read' && p !== 'fcv_hold:read'
     renderHub()
     expect(screen.queryByRole('heading', { name: 'Integrations' })).toBeNull()
     expect(screen.queryByText('LGL sync')).toBeNull()

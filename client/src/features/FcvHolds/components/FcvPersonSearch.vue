@@ -49,7 +49,16 @@ watch(query, () => {
   clearTimeout(timer)
   timer = setTimeout(run, 250)
 })
-watch(() => props.hold.holdId, () => { query.value = initialSearch(props.hold) })
+// The card is reused across holds: a new hold always gets a fresh search,
+// even when its starting text matches the last one (the role may differ).
+watch(() => props.hold.holdId, () => {
+  clearTimeout(timer)
+  results.value = []
+  searched.value = false
+  const next = initialSearch(props.hold)
+  if (query.value === next) run()
+  else query.value = next
+})
 onMounted(run)
 
 const role = computed(() => roleLabel(props.hold.role))

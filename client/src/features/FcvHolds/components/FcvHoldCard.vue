@@ -113,7 +113,8 @@ async function run (action, payload) {
     </p>
     <p v-else-if="!open" class="answer">
       <span class="pill done">Closed</span>
-      <span class="muted">The report changed or was removed in JotForm.</span>
+      <span v-if="hold.kind === 'name'" class="muted">The sync no longer needs an answer for this name: its reports were ignored, changed or matched another way.</span>
+      <span v-else class="muted">The report changed or was removed in JotForm.</span>
     </p>
 
     <div v-if="hold.kind !== 'unreadable'" class="reports">

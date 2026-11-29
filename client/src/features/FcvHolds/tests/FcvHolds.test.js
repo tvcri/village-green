@@ -6,7 +6,8 @@ import PrimeVue from 'primevue/config'
 import FcvHolds from '../components/FcvHolds.vue'
 import { getFcvHolds } from '../api/fcvHoldApi.js'
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+const toastAdd = vi.hoisted(() => vi.fn())
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../../../shared/composables/useCurrentUser.js', () => ({
   useCurrentUser: () => ({ hasPermission: () => true }),
 }))
@@ -17,6 +18,7 @@ vi.mock('../api/fcvHoldApi.js', () => ({
   resolveFcvHold: vi.fn(),
 }))
 vi.mock('../../PersonList/api/personApi.js', () => ({ getPersons: vi.fn(async () => []), getPerson: vi.fn(async () => null) }))
+import { getPersons, getPerson } from '../../PersonList/api/personApi.js'
 
 const name = (id, rawName) => ({
   holdId: id, kind: 'name', role: 'member', nameKey: rawName.toLowerCase(), villageId: null, rawName,
@@ -78,3 +80,18 @@ describe('FcvHolds tabs', () => {
     expect(tab(getByRole, 'Dates')).toHaveAttribute('aria-selected', 'true')
   })
 })
+
+describe('FcvHolds answers', () => {
+  it('names the matched person First Last, from the person record, not the search row', async () => {
+    const hold = name('1', 'Bob Currie')
+    vi.mocked(getFcvHolds).mockResolvedValue([hold])
+    vi.mocked(getPersons).mockResolvedValue([{ personId: '42', fullName: 'Currie, Robert, Jr.', memberStatus: 'Active' }])
+    vi.mocked(getPerson).mockResolvedValue({ personId: '42', fullName: 'Currie, Robert, Jr.', displayName: 'Robert Currie Jr.' })
+    const { findByRole, findByText } = render(FcvHolds, { global: { plugins: [PrimeVue] } })
+    await fireEvent.click(await findByRole('button', { name: /Currie, Robert, Jr\./ }))
+    await waitFor(() => expect(toastAdd).toHaveBeenCalled())
+    expect(toastAdd.mock.calls.at(-1)[0].detail).toMatch(/will match Robert Currie Jr\./)
+    expect(getPerson).toHaveBeenCalledWith('42')
+  })
+})
+

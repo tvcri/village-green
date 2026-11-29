@@ -73,6 +73,12 @@ describe('FcvHoldCard', () => {
     expect(date.queryByRole('button', { name: /^Ignore the Oct/ })).toBeNull()
   })
 
+  it('closes a name hold without blaming JotForm', () => {
+    const { getByText, queryByText } = mount({ hold: { ...nameHold, state: 'closed' }, reports })
+    expect(getByText(/The sync no longer needs an answer for this name/)).toBeTruthy()
+    expect(queryByText(/changed or was removed in JotForm/)).toBeNull()
+  })
+
   it('accepts a date', async () => {
     const act = vi.fn(async () => {})
     const { getByRole, getByText } = mount({ hold: dateHold, reports: [], act })
@@ -91,7 +97,7 @@ describe('FcvHoldCard', () => {
     await waitFor(() => expect(getByRole('button', { name: 'Ignore this name' })).toBeTruthy())
   })
 
-  it('offers no answers without fcv_sync:resolve', () => {
+  it('offers no answers without fcv_hold:resolve', () => {
     const { queryByRole } = mount({ hold: dateHold, reports: [], canResolve: false })
     expect(queryByRole('button', { name: 'Accept the date' })).toBeNull()
   })

@@ -23,7 +23,7 @@ defineOptions({ name: 'FcvHolds' })
 // one's reports and answer on the right.
 const toast = useToast()
 const { hasPermission } = useCurrentUser()
-const canResolve = computed(() => hasPermission('fcv_sync:resolve'))
+const canResolve = computed(() => hasPermission('fcv_hold:resolve'))
 
 const STATES = [
   { value: 'open', label: 'Waiting' },
@@ -62,7 +62,7 @@ async function fillPersonNames (rows) {
   if (!missing.length) return
   const found = await Promise.all(missing.map(id => getPerson(id).catch(() => null)))
   const next = new Map(personNames.value)
-  found.forEach((p, i) => { if (p) next.set(missing[i], p.displayName || p.fullName) })
+  found.forEach((p, i) => { if (p?.displayName) next.set(missing[i], p.displayName) })
   personNames.value = next
 }
 
@@ -171,12 +171,20 @@ async function act (row, action, payload) {
     await load()
     return
   }
+  // The search row carries only fullName ("Last, First"); running text wants
+  // the person's displayName, so fetch the person.
+  let matchedName = null
   if (action === 'match') {
-    const next = new Map(personNames.value)
-    next.set(String(payload.personId), payload.displayName || payload.fullName)
-    personNames.value = next
+    const person = await getPerson(payload.personId).catch(() => null)
+    matchedName = person?.displayName ?? null
+    if (matchedName) {
+      const next = new Map(personNames.value)
+      next.set(String(payload.personId), matchedName)
+      personNames.value = next
+    }
   }
-  const what = action === 'match' ? `“${hold.rawName}” will match ${payload.displayName || payload.fullName}`
+  const what = action === 'match'
+    ? (matchedName ? `“${hold.rawName}” will match ${matchedName}` : `“${hold.rawName}” will be matched`)
     : action === 'accept' ? 'The date will be accepted'
       : hold.kind === 'name' ? `“${hold.rawName}” will be ignored` : 'The report will be ignored'
   toast.add({ severity: 'success', summary: 'Saved', detail: `${what} when the sync next runs, within 5 minutes.`, life: 4000 })
