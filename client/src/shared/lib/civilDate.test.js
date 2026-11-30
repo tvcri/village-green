@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { formatCivilDate, todayCivilDateIn, civilYearsAgo } from './civilDate.js'
+import { formatCivilDate, todayCivilDateIn, civilYearsAgo, monthName } from './civilDate.js'
 
 describe('formatCivilDate', () => {
   it('formats a civil date without constructing a Date', () => {
@@ -31,5 +31,13 @@ describe('civilYearsAgo', () => {
   })
   it('keeps Feb 29 when the target year is a leap year', () => {
     expect(civilYearsAgo('2028-02-29', 4)).toBe('2024-02-29')
+  })
+})
+
+describe('monthName', () => {
+  it('names calendar months 1-12, null otherwise', () => {
+    expect(monthName(1)).toBe('January')
+    expect(monthName(12)).toBe('December')
+    for (const m of [0, 13, null, undefined]) expect(monthName(m)).toBeNull()
   })
 })

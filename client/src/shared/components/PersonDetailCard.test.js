@@ -292,3 +292,28 @@ describe('PersonDetailCard — LGL sync hint', () => {
     expect(screen.queryByText('Review in LGL sync')).toBeNull()
   })
 })
+
+describe('PersonDetailCard — birth month', () => {
+  it('without the full date: Birth Month', () => {
+    mount({ ...base, deceased: false, birthMonth: 3 })
+    expect(screen.getByTestId('birth-month')).toHaveTextContent('Birth MonthMarch')
+    expect(screen.queryByText('Birth Date')).toBeNull()
+  })
+
+  it('with the full date: Birth Date replaces the month', () => {
+    mount({ ...base, deceased: false, birthDate: '1956-03-15', birthMonth: 3 })
+    expect(screen.getByText('1956-03-15')).toBeInTheDocument()
+    expect(screen.queryByTestId('birth-month')).toBeNull()
+  })
+
+  it('no age is ever shown', () => {
+    mount({ ...base, deceased: true, deceasedDate: '2020-01-10', birthMonth: 3, age: 63 })
+    expect(screen.queryByText(/^Age/)).toBeNull()
+    expect(screen.getByTestId('birth-month')).toHaveTextContent('March')
+  })
+
+  it('no Dates group when none of the fields arrive', () => {
+    mount({ ...base, deceased: false, birthMonth: null })
+    expect(screen.queryByText('Dates')).toBeNull()
+  })
+})

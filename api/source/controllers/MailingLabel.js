@@ -34,8 +34,9 @@ module.exports.getMailingLabels = async function getMailingLabels (req, res, nex
 
     // The birthday-month audience reveals each recipient's birth month, so it
     // additionally requires the birth-date key (federation form: this
-    // endpoint is federation-only). Later feature: relax to a birth-month key
-    // when computed birth-month/age columns land (spec §4.11).
+    // endpoint is federation-only). person:read_birth_month (0038) is
+    // deliberately NOT accepted yet: relaxing this gate to it is card
+    // VG-202611-544, pending a staff decision on bulk birth-month access.
     if (audience === 'birthday-month' && !hasPermission(req.userObject, 'person:read_birth_date')) {
       throw new SmError.PrivilegeError()
     }

@@ -9,6 +9,7 @@ const catalog = {
   'person:read':              { description: 'Read person records. Which persons is narrowed by village scope and by association: a person is visible if they have no member, volunteer or donor record, or if the caller can read at least one of them', requiresElevation: false },
   'person:write':             { description: 'Create/update person records', requiresElevation: false },
   'person:read_birth_date':   { description: 'See birth dates on person records', requiresElevation: false },
+  'person:read_birth_month':  { description: 'See the birth month on person records, without the full birth date. person:read_birth_date implies it', requiresElevation: false },
   'person:read_demographics': { description: 'See gender, ethnicity, race and veteran status on person records', requiresElevation: false },
   'member:read':              { description: 'Read member rosters', requiresElevation: false },
   'member:write':             { description: 'Create/update member records', requiresElevation: false },

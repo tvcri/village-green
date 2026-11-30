@@ -4,7 +4,7 @@ import Card from 'primevue/card'
 import Tag from 'primevue/tag'
 import { roleStatusTag } from '../lib/roleStatus.js'
 import PersonMap from '../../components/PersonMap.vue'
-import { formatCivilDate, todayCivilDateIn } from '../lib/civilDate.js'
+import { formatCivilDate, todayCivilDateIn, monthName } from '../lib/civilDate.js'
 import { PAUSE_TIME_ZONE, pauseTag } from '../lib/volunteerPause.js'
 import { positionPlace } from '../lib/positionRules.js'
 import { lglConstituentUrl } from '../lib/lgl.js'
@@ -115,6 +115,11 @@ const volunteerStatusTag = computed(() => roleStatusTag(props.person.volunteerSt
 const showPause = computed(() => props.person.volunteerStatus === 'Active' && !props.person.deceased)
 const pauseText = computed(() => pauseTag(props.person.pause, todayCivilDateIn(PAUSE_TIME_ZONE)))
 
+// birthMonth comes from the API for viewers with person:read_birth_month (or
+// the full person:read_birth_date); absent otherwise. A viewer with the full
+// date sees it in place of the month.
+const birthMonthName = computed(() => monthName(props.person.birthMonth))
+
 const hasContact = computed(() => !!(props.person.email || props.person.phone || props.person.cell
   || props.person.preferredContactMethod))
 
@@ -216,11 +221,15 @@ const copyEmail = async (email) => {
           </div>
         </div>
 
-        <div v-if="person.birthDate || person.deceased" class="subgroup span-2">
+        <div v-if="person.birthDate || birthMonthName || person.deceased" class="subgroup span-2">
           <h4 class="subsection-header">Dates</h4>
           <div v-if="person.birthDate" class="detail-field">
             <span class="label">Birth Date</span>
             <span class="value">{{ person.birthDate }}</span>
+          </div>
+          <div v-else-if="birthMonthName" class="detail-field" data-testid="birth-month">
+            <span class="label">Birth Month</span>
+            <span class="value">{{ birthMonthName }}</span>
           </div>
           <div v-if="person.deceased" class="detail-field">
             <span class="label">Deceased Date</span>

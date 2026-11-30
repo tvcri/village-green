@@ -60,3 +60,11 @@ export function civilYearsAgo (today, years) {
   const day = (m === '02' && d === '29' && !isLeapYear(target)) ? '28' : d
   return `${String(target).padStart(4, '0')}-${m}-${day}`
 }
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December']
+
+// Calendar month number 1-12 → "March"; anything else (absent, null) → null.
+export function monthName (month) {
+  return MONTH_NAMES[month - 1] ?? null
+}

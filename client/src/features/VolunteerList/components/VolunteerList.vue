@@ -41,6 +41,7 @@ const { hasPermission } = useCurrentUser()
 // person:read_birth_date: the API omits birthDate for holders without it, so
 // the export drops the column rather than shipping it empty.
 const canReadBirthDate = computed(() => hasPermission('person:read_birth_date', villageId.value))
+const canReadBirthMonth = computed(() => hasPermission('person:read_birth_month', villageId.value))
 // person:read_demographics, the same way, for gender/ethnicity/race/veteran.
 const canReadDemographics = computed(() => hasPermission('person:read_demographics', villageId.value))
 // The API returns isAlsoMember only with member:read.
@@ -174,7 +175,7 @@ const columnsForCsv = computed(() => [
   { header: 'Capabilities', key: 'capabilities' },
   ...capabilityFlags.value.columns,
   ...(canReadMembers.value ? [flagColumn('Also a Member', 'isAlsoMember')] : []),
-  ...personExportColumns({ birthDate: canReadBirthDate.value, demographics: canReadDemographics.value }),
+  ...personExportColumns({ birthDate: canReadBirthDate.value, birthMonth: canReadBirthMonth.value, demographics: canReadDemographics.value }),
 ])
 
 const handleDownloadCsv = async () => {
