@@ -237,6 +237,12 @@ const routes = [
     meta: { requiresPermission: 'sync:read' },
   },
   {
+    path: '/meta/jotform-sync',
+    name: 'meta-fcv-holds',
+    component: () => import('../features/FcvHolds/components/FcvHolds.vue'),
+    meta: { requiresPermission: 'fcv_hold:read' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: { template: '<div style="padding: 2rem;"><h1>Page not found</h1></div>' },
