@@ -1,4 +1,4 @@
-import { test, after } from 'node:test'
+import { test, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { vgCall } from '../../lib/ops.js'
 import { tokens } from '../../lib/context.js'
@@ -38,6 +38,9 @@ async function dropWriterRole () {
     await conn.query('DELETE FROM role WHERE roleId = ?', [WRITER_ROLE])
   })
 }
+
+// The patchPerson test clears Peter's birthDate; every test starts from the fixture.
+beforeEach(() => withDb(conn => conn.query('UPDATE person SET birthDate = ? WHERE id = ?', [bd, pid])))
 
 after(async () => {
   await withDb(conn => conn.query('UPDATE person SET birthDate = ? WHERE id = ?', [bd, pid]))
@@ -122,4 +125,60 @@ test('mailing labels birthday-month audience requires the key', async () => {
   assert.equal(staff.status, 200)
   const roster = await vgCall('getMailingLabels', { audience: 'roster', role: 'member' }, { token: tokens.users.sc })
   assert.equal(roster.status, 200, 'other audiences unchanged')
+})
+
+// person:read_birth_month: the birth month without the full date, no age
+// (Margie, 2026-11-30). Granted to the five person-reading roles (0038);
+// implied by person:read_birth_date.
+const month = Number(bd.slice(5, 7))
+// owner_v1 Village Lead, full_v1 Steering Committee, restricted_v1 Local
+// Service Coordinator (all village-scoped); board and sc federation.
+const FIVE = ['owner_v1', 'full_v1', 'restricted_v1', 'board', 'sc']
+
+test('getPerson: the five person-reading roles see birthMonth, not birthDate, and no age', async () => {
+  for (const who of FIVE) {
+    const r = await vgCall('getPerson', { personId: pid }, { token: tokens.users[who] })
+    assert.equal(r.status, 200, who)
+    assert.equal(r.json.birthMonth, month, `${who} birthMonth`)
+    assert.ok(!('birthDate' in r.json), `${who} must not see birthDate`)
+    assert.ok(!('age' in r.json), `${who} gets no age`)
+  }
+})
+
+test('getPerson: person:read_birth_date implies birthMonth', async () => {
+  const s = await vgCall('getPerson', { personId: pid }, { token: tokens.users.staff })
+  assert.equal(s.json.birthDate, bd)
+  assert.equal(s.json.birthMonth, month)
+  assert.ok(!('age' in s.json))
+})
+
+test('getPerson: a role with neither key sees no birth month', async () => {
+  // Sync Service holds person:read and member:read, nothing birth-related.
+  const r = await vgCall('getPerson', { personId: pid }, { token: tokens.users.sync })
+  assert.equal(r.status, 200)
+  for (const k of ['birthDate', 'birthMonth']) assert.ok(!(k in r.json), `sync must not see ${k}`)
+})
+
+test('getPerson member projection carries birthMonth (member detail page)', async () => {
+  const r = await vgCall('getPerson', { personId: pid, projection: ['member'] }, { token: tokens.users.owner_v1 })
+  assert.equal(r.status, 200)
+  assert.equal(r.json.birthMonth, month)
+})
+
+test('getVillagePersons (village Member/Volunteer downloads): birthMonth for the key holders', async () => {
+  for (const who of ['owner_v1', 'full_v1', 'restricted_v1', 'staff']) {
+    const r = await vgCall('getVillagePersons', { villageId: quahog }, { token: tokens.users[who] })
+    assert.equal(r.status, 200, who)
+    const row = r.json.find(p => p.personId === String(pid))
+    assert.equal(row.birthMonth, month, `${who} birthMonth`)
+    assert.equal('birthDate' in row, who === 'staff', `${who} birthDate only for staff`)
+  }
+})
+
+test('birthMonth is null when birthDate is unknown', async () => {
+  await withDb(conn => conn.query('UPDATE person SET birthDate = NULL WHERE id = ?', [pid]))
+  const r = await vgCall('getPerson', { personId: pid }, { token: tokens.users.sc })
+  assert.equal(r.status, 200)
+  assert.equal(r.json.birthMonth, null)
+  // beforeEach/after restore birthDate.
 })

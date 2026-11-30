@@ -8,6 +8,8 @@
 // gender/ethnicity/races/isVeteran (person:read_demographics) for them, so a
 // kept column would be empty and read as "not recorded".
 
+import { monthName } from './civilDate.js'
+
 export const PERSON_EXPORT_COLUMNS = [
   { header: 'First Name', key: 'firstName' },
   { header: 'Middle Initial', key: 'middleInitial' },
@@ -26,6 +28,7 @@ export const PERSON_EXPORT_COLUMNS = [
   { header: 'Zip', key: 'zip' },
   { header: 'Municipality', key: 'town' },
   { header: 'Birth Date', key: 'birthDate', gate: 'birthDate' },
+  { header: 'Birth Month', key: 'birthMonth', gate: 'birthMonth' },
   { header: 'Deceased', key: 'deceased' },
   { header: 'Deceased Date', key: 'deceasedDate' },
   { header: 'Languages', key: 'languages' },
@@ -41,10 +44,16 @@ export const PERSON_EXPORT_COLUMNS = [
   { header: 'Emergency Contact Email', key: 'emergencyContactEmail' },
 ]
 
-// `can` holds the viewer's gates: { birthDate, demographics }.
+// `can` holds the viewer's gates: { birthDate, birthMonth, demographics }.
+// Birth Month stands in for Birth Date (person:read_birth_month, for villages
+// that send birthday cards) and is dropped when the full date is shown. Only
+// the village Member and Volunteer downloads pass birthMonth: the other
+// rosters' sources do not carry it (VG-202611-544).
 export function personExportColumns (can) {
-  return PERSON_EXPORT_COLUMNS.filter(c => !c.gate || can[c.gate])
+  const open = { ...can, birthMonth: !!can.birthMonth && !can.birthDate }
+  return PERSON_EXPORT_COLUMNS.filter(c => !c.gate || open[c.gate])
 }
+
 
 // "Spanish (preferred), English" — the detail card's wording too.
 export function formatLanguages (languages) {
@@ -74,6 +83,7 @@ export function personExportValues (p) {
     zip: p.zip,
     town: p.town,
     birthDate: p.birthDate,
+    birthMonth: monthName(p.birthMonth) ?? '',
     deceased: p.deceased ? 'Yes' : 'No',
     deceasedDate: p.deceasedDate,
     languages: formatLanguages(p.languages),

@@ -445,6 +445,9 @@ function associationReadsFor (userObject, opts) {
 //                       holds; applies the association visibility rule. null
 //                       (internal callers with no user) skips it.
 //   birthDate         - include p.birthDate (person:read_birth_date)
+//   birthMonth        - include MONTH(p.birthDate) as birthMonth
+//                       (person:read_birth_month, or implied by
+//                       person:read_birth_date); full rows only
 //   demographics      - include gender/ethnicity/races/isVeteran (person:read_demographics)
 //   openRequestCount  - include openServiceRequestCount (full rows only; getPerson)
 //   memberNoncurrent, volunteerNoncurrent - summary rows report the stored
@@ -455,7 +458,7 @@ async function queryPersons (inPredicates = {}, inOptions = {}) {
   const {
     summary = false, detail = false, member = null, volunteer = null, application = null, donor = false,
     associationReads = null, summaryDonor = false, summaryJoinDate = false,
-    birthDate = false, demographics = false, openRequestCount = false,
+    birthDate = false, birthMonth = false, demographics = false, openRequestCount = false,
     memberNoncurrent = false, volunteerNoncurrent = false
   } = inOptions
 
@@ -498,6 +501,7 @@ async function queryPersons (inPredicates = {}, inOptions = {}) {
       'p.emergencyContactPhone',
       'p.emergencyContactEmail',
       ...(birthDate ? ["DATE_FORMAT(p.birthDate, '%Y-%m-%d') AS birthDate"] : []),
+      ...(birthMonth ? ['MONTH(p.birthDate) AS birthMonth'] : []),
       ...RECORD_COLUMNS,
       ...(demographics ? DEMOGRAPHICS_COLUMNS : []),
       ...(openRequestCount ? [OPEN_REQUEST_COUNT_COLUMN] : []),
@@ -589,7 +593,8 @@ module.exports.getPerson = async function (personId, projections = [], userObjec
   // The member/volunteer projections carry village-scoped gated content:
   // sensitive fields (financial/scNote) and inactive-row visibility
   // (read_inactive), and birthDate is gated the same way
-  // (person:read_birth_date). Gates must be evaluated against *this*
+  // (person:read_birth_date), as is birthMonth (person:read_birth_month).
+  // Gates must be evaluated against *this*
   // person's village. getPerson is single-row (predicated on p.id), so that
   // village is a query-level constant — a cheap pre-fetch resolves it
   // before the main query is built. Federation-level grants are covered
@@ -606,6 +611,7 @@ module.exports.getPerson = async function (personId, projections = [], userObjec
   let memberApplication = false, volunteerApplication = false
   let donorRead = false
   let birthDate = hasPermission(userObject, 'person:read_birth_date')
+  let birthMonth = birthDate || hasPermission(userObject, 'person:read_birth_month')
   let demographics = hasPermission(userObject, 'person:read_demographics')
   if (wantsMember) {
     financial = hasPermission(userObject, 'member:read_financial')
@@ -626,7 +632,7 @@ module.exports.getPerson = async function (personId, projections = [], userObjec
   let associationReads = userObject ? associationReadsFor(userObject) : null
   const allAssociationsReadable = !associationReads || ASSOCIATIONS.every(a => associationReads[a])
   const unresolved =
-    !birthDate || !demographics ||
+    !birthDate || !birthMonth || !demographics ||
     (wantsMember && !(financial && scNote && memberInactive)) ||
     (wantsVolunteer && !volunteerInactive) ||
     (wantsApplication && !(memberApplication && volunteerApplication)) ||
@@ -638,6 +644,7 @@ module.exports.getPerson = async function (personId, projections = [], userObjec
     const [[personVillage]] = await dbUtils.pool.query('SELECT villageId FROM person WHERE id = ?', [personId])
     const villageId = personVillage?.villageId
     birthDate ||= hasPermission(userObject, 'person:read_birth_date', { villageId })
+    birthMonth ||= birthDate || hasPermission(userObject, 'person:read_birth_month', { villageId })
     demographics ||= hasPermission(userObject, 'person:read_demographics', { villageId })
     if (wantsMember) {
       financial ||= hasPermission(userObject, 'member:read_financial', { villageId })
@@ -665,6 +672,7 @@ module.exports.getPerson = async function (personId, projections = [], userObjec
     { personId },
     {
       birthDate,
+      birthMonth,
       demographics,
       openRequestCount,
       member: wantsMember ? { financial, scNote, inactive: memberInactive } : null,
@@ -713,8 +721,11 @@ module.exports.getPersons = async function ({ villageIdsGranted, villageId, firs
 }
 
 module.exports.getPersonsByVillage = async function (villageId, userObject) {
+  const birthDate = hasPermission(userObject, 'person:read_birth_date', { villageId })
   return await queryPersons({ villageId }, {
-    birthDate: hasPermission(userObject, 'person:read_birth_date', { villageId }),
+    birthDate,
+    // The village Member/Volunteer downloads carry Birth Month for villages.
+    birthMonth: birthDate || hasPermission(userObject, 'person:read_birth_month', { villageId }),
     demographics: hasPermission(userObject, 'person:read_demographics', { villageId }),
     associationReads: associationReadsFor(userObject, { villageId }),
   })

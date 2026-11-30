@@ -4,15 +4,22 @@ import { personExportColumns, personExportValues, formatLanguages, PERSON_EXPORT
 const keys = cols => cols.map(c => c.key)
 
 describe('personExportColumns', () => {
-  it('keeps every column for a viewer holding both gates', () => {
-    expect(keys(personExportColumns({ birthDate: true, demographics: true }))).toEqual(keys(PERSON_EXPORT_COLUMNS))
+  it('a full-date viewer keeps every column but Birth Month', () => {
+    const kept = keys(personExportColumns({ birthDate: true, birthMonth: true, demographics: true }))
+    expect(kept).toEqual(keys(PERSON_EXPORT_COLUMNS).filter(k => k !== 'birthMonth'))
   })
 
-  it('drops birth date and the four demographic columns, nothing else, without the gates', () => {
+  it('drops birth date, birth month and the four demographic columns, nothing else, without the gates', () => {
     const kept = keys(personExportColumns({ birthDate: false, demographics: false }))
+    for (const k of ['birthDate', 'birthMonth', 'gender', 'ethnicity', 'races', 'isVeteran']) expect(kept).not.toContain(k)
+    expect(kept).toHaveLength(PERSON_EXPORT_COLUMNS.length - 6)
+  })
+
+  it('Birth Month stands in for Birth Date for a month-only viewer', () => {
+    const kept = keys(personExportColumns({ birthDate: false, birthMonth: true, demographics: false }))
+    expect(kept).toContain('birthMonth')
     expect(kept).not.toContain('birthDate')
-    for (const k of ['gender', 'ethnicity', 'races', 'isVeteran']) expect(kept).not.toContain(k)
-    expect(kept).toHaveLength(PERSON_EXPORT_COLUMNS.length - 5)
+    expect(kept.indexOf('birthMonth')).toBe(kept.indexOf('town') + 1)
   })
 
   it('gates independently', () => {
@@ -32,6 +39,12 @@ describe('personExportValues', () => {
     circles: [{ name: 'OakHill' }],
     disabilities: [{ name: 'Hearing', note: 'Slight' }, { name: 'Vision', note: null }],
   }
+
+  it('writes the birth month as its name, blank when unknown', () => {
+    expect(personExportValues({ ...person, birthMonth: 3 }).birthMonth).toBe('March')
+    expect(personExportValues({ ...person, birthMonth: null }).birthMonth).toBe('')
+    expect(personExportValues(person).birthMonth).toBe('')
+  })
 
   it('flattens lookups and lists to text', () => {
     const v = personExportValues(person)
