@@ -113,7 +113,32 @@ function composeSalutations (recipients) {
   }
 }
 
-function groupByAddress (rows) {
+// The renewal-letter fields for one envelope (VG-202612-549, @csmig
+// 2026-12-01). One letter goes to everyone at the address who joined in the
+// run's month:
+// - joinDate: the earliest, when a couple joined days apart in that month.
+// - villageName: the recipients' village; distinct names are listed, though
+//   no production envelope mixes villages.
+// - monthlyDues: the household figure (the query already resolved a
+//   Secondary to its active Primary's). Null when no row has one, or when the
+//   rows disagree: a blank in the merge is something staff will see, while a
+//   guess between two amounts is not.
+// Dues are left out entirely unless the caller may read them.
+function composeRenewal (recipients, { includeDues }) {
+  const villageNames = [...new Set(recipients.map(r => r.villageName).filter(Boolean))].sort()
+  const joinDates = recipients.map(r => r.joinDate).filter(Boolean).sort()
+  const renewal = {
+    villageName: villageNames.length ? listNames(villageNames) : null,
+    joinDate: joinDates[0] ?? null,
+  }
+  if (includeDues) {
+    const dues = [...new Set(recipients.map(r => r.monthlyDues).filter(d => d !== null && d !== undefined).map(Number))]
+    renewal.monthlyDues = dues.length === 1 ? dues[0] : null
+  }
+  return renewal
+}
+
+function groupByAddress (rows, { renewal = false, includeDues = false } = {}) {
   const mailable = []
   const unmailable = []
   for (const row of rows) {
@@ -142,6 +167,7 @@ function groupByAddress (rows) {
       // client can offer a last-name sort without parsing it back out of the
       // composed `name` string ("Jane and John Smith" -> sorts under S).
       sortLastName: sample.lastName ?? null,
+      ...(renewal && { renewal: composeRenewal(recipients, { includeDues }) }),
     }
   })
 
@@ -161,4 +187,4 @@ function groupByAddress (rows) {
   }
 }
 
-module.exports = { normalizeAddress, composeName, composeSalutations, groupByAddress }
+module.exports = { normalizeAddress, composeName, composeSalutations, composeRenewal, groupByAddress }

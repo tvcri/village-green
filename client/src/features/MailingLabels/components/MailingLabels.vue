@@ -11,7 +11,7 @@ import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getMailingLabels } from '../api/mailingLabelApi.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { generateLabelPdf } from '../lib/generateLabelPdf.js'
-import { labelCsvColumns, labelRowsForCsv } from '../lib/labelsCsv.js'
+import { labelCsvColumnsFor, labelRowsForCsv } from '../lib/labelsCsv.js'
 import { exportSlug } from '../../PersonList/lib/personDetailExport.js'
 import { useExportActions } from '../../../shared/composables/useExportActions.js'
 
@@ -286,7 +286,7 @@ watch([sortedLabels, startPosition, nudgeX, nudgeY], regenerate)
 // mail-merged letters pair one-to-one with the printed labels.
 const { busy: exportBusy, download, exportSheet } = useExportActions({
   buildRows: async () => labelRowsForCsv(sortedLabels.value),
-  columns: labelCsvColumns,
+  columns: () => labelCsvColumnsFor(sortedLabels.value),
   filename: () => `${exportSlug(composedTitle.value)}.csv`,
   sheetTitle: () => composedTitle.value,
 })

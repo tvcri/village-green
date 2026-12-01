@@ -12,11 +12,15 @@
 // allowsDonors: the audience accepts donor in its role list. Only the full
 // roster does; the other audiences filter on member or person columns that a
 // donor-only recipient may not have a meaningful value for.
+// renewal: each label also carries the renewal-letter fields (village, join
+// date, monthly dues). The join-month run is the monthly renewal mailing
+// (VG-202612-549). Only member-only audiences may set it: the fields read
+// the m alias.
 const AUDIENCE_RULES = {
-  'roster': { memberOnly: false, requiresMonth: false, allowsDonors: true },
-  'printed-newsletter': { memberOnly: true, requiresMonth: false, allowsDonors: false },
-  'birthday-month': { memberOnly: false, requiresMonth: true, allowsDonors: false },
-  'join-month': { memberOnly: true, requiresMonth: true, allowsDonors: false },
+  'roster': { memberOnly: false, requiresMonth: false, allowsDonors: true, renewal: false },
+  'printed-newsletter': { memberOnly: true, requiresMonth: false, allowsDonors: false, renewal: false },
+  'birthday-month': { memberOnly: false, requiresMonth: true, allowsDonors: false, renewal: false },
+  'join-month': { memberOnly: true, requiresMonth: true, allowsDonors: false, renewal: true },
 }
 
 // The role values, in the fixed order the query ORs them and the client

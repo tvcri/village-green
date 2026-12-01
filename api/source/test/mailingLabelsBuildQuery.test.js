@@ -73,6 +73,25 @@ test('join-month/member binds the month against member.joinDate', () => {
   assert.deepEqual(binds, [6])
 })
 
+test('join-month selects the renewal-letter columns; dues fall back to an active Primary', () => {
+  const { sql } = buildRecipientQuery({ audience: 'join-month', roles: ['member'], month: 6 })
+  assert.match(sql, /v\.name AS villageName/)
+  assert.match(sql, /DATE_FORMAT\(m\.joinDate, '%Y-%m-%d'\) AS joinDate/)
+  assert.match(sql, /COALESCE\(m\.householdDues, pm\.householdDues\) AS monthlyDues/)
+  assert.match(sql, /LEFT JOIN active_member pm ON pm\.personId = m\.primaryPersonId/)
+  // The role join precedes the joins that read its m alias.
+  assert.ok(sql.indexOf('INNER JOIN active_member m') < sql.indexOf('LEFT JOIN village v'))
+})
+
+test('only join-month carries renewal columns', () => {
+  for (const spec of [
+    { audience: 'roster', roles: ['member'] },
+    { audience: 'birthday-month', roles: ['member'], month: 3 },
+  ]) {
+    assert.doesNotMatch(buildRecipientQuery(spec).sql, /villageName|monthlyDues/, spec.audience)
+  }
+})
+
 test('villageId binds before month', () => {
   const { binds } = buildRecipientQuery({ audience: 'birthday-month', roles: ['member', 'volunteer'], villageId: 2, month: 12 })
   assert.deepEqual(binds, [2, 12])

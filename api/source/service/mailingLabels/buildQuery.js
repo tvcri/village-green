@@ -28,6 +28,20 @@ const SELECT_HEAD = `
 // "Active" is enforced by the active_* views rather than restated per shape.
 // Migrations adding member/volunteer columns must re-run
 // CREATE OR REPLACE VIEW on these.
+// The renewal-letter columns (audiences with rules.renewal, all member-only).
+// joinDate goes out as a civil string, never a JS Date. Dues live on the
+// Primary's row: a Secondary with none of its own takes its Primary's, but
+// only while that Primary is an active member (the view's filter), so a
+// dropped or deceased Primary's stale figure never reaches a letter.
+const RENEWAL_COLUMNS = `,
+      v.name AS villageName,
+      DATE_FORMAT(m.joinDate, '%Y-%m-%d') AS joinDate,
+      COALESCE(m.householdDues, pm.householdDues) AS monthlyDues`
+const RENEWAL_JOINS = [
+  'LEFT JOIN village v ON v.id = p.villageId',
+  'LEFT JOIN active_member pm ON pm.personId = m.primaryPersonId',
+]
+
 const ROLE_JOIN = {
   member: 'INNER JOIN active_member m ON m.personId = p.id',
   volunteer: 'INNER JOIN active_volunteer vol ON vol.personId = p.id',
@@ -108,6 +122,8 @@ function buildRecipientQuery ({ audience, roles, villageId = null, month = null,
     throw new Error(`audience ${audience} does not accept month`)
   }
 
+  if (rules.renewal) joins.push(...RENEWAL_JOINS)
+
   // Village first so its bind ordering is stable regardless of audience.
   if (villageId !== null && villageId !== undefined) {
     where.push('p.villageId = ?')
@@ -134,7 +150,10 @@ function buildRecipientQuery ({ audience, roles, villageId = null, month = null,
   // roster/member with no village has nothing to filter on, and an
   // unconditional WHERE would emit a dangling clause — ER_PARSE_ERROR at
   // request time rather than a wrong result.
-  const clauses = [SELECT_HEAD]
+  const head = rules.renewal
+    ? SELECT_HEAD.replace('\n    FROM person p', `${RENEWAL_COLUMNS}\n    FROM person p`)
+    : SELECT_HEAD
+  const clauses = [head]
   if (joins.length) clauses.push(`    ${joins.join('\n    ')}`)
   if (where.length) clauses.push(`    WHERE ${where.join(' AND ')}`)
 

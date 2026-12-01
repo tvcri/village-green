@@ -6,7 +6,7 @@ const { queryRecipients } = require('../service/mailingLabels/buildQuery')
 const config = require('../utils/config')
 const { todayCivil } = require('../utils/metricsRange')
 const { civilYearsAgo } = require('../utils/civilDate')
-const { includesDonor } = require('../service/mailingLabels/audienceRules')
+const { includesDonor, AUDIENCE_RULES } = require('../service/mailingLabels/audienceRules')
 const { validateLabelParams } = require('../service/mailingLabels/validateLabelParams')
 const { groupByAddress } = require('../service/mailingLabels/groupByAddress')
 
@@ -47,7 +47,12 @@ module.exports.getMailingLabels = async function getMailingLabels (req, res, nex
       ? civilYearsAgo(todayCivil(config.settings.civilTimeZone), lastGiftWithinYears)
       : null
     const rows = await queryRecipients({ audience, roles, villageId, month, lastGiftSince })
-    const { labels, summary, unmailable } = groupByAddress(rows)
+    // Renewal labels carry monthly dues only for a caller who may read them
+    // (federation form, like person:read above).
+    const { labels, summary, unmailable } = groupByAddress(rows, {
+      renewal: AUDIENCE_RULES[audience].renewal,
+      includeDues: hasPermission(req.userObject, 'member:read_financial'),
+    })
     res.json({ audience, labels, summary, warnings: { unmailable } })
   }
   catch (err) {
