@@ -21,11 +21,55 @@ export const labelCsvColumns = [
   { header: 'Zip', key: 'zip' },
 ]
 
+// The renewal-letter columns (VG-202612-549) follow the salutations: the
+// join-month run is the monthly renewal mailing, whose letter merges the
+// member name(s), village, join date and monthly dues. Monthly Dues is left
+// out for a caller the API sends no dues to.
+const RENEWAL_COLUMNS = [
+  { header: 'Village', key: 'village' },
+  { header: 'Join Date', key: 'joinDate' },
+]
+const DUES_COLUMN = { header: 'Monthly Dues', key: 'monthlyDues' }
+
+export function labelCsvColumnsFor (labels) {
+  const renewal = labels?.[0]?.renewal
+  if (!renewal) return labelCsvColumns
+  return [
+    ...labelCsvColumns.slice(0, 3),
+    ...RENEWAL_COLUMNS,
+    ...('monthlyDues' in renewal ? [DUES_COLUMN] : []),
+    ...labelCsvColumns.slice(3),
+  ]
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December']
+
+// joinDate is a civil YYYY-MM-DD string. Spell it out for the letter
+// ("May 1, 2020") from its parts, never through a JS Date, which would
+// shift it across a timezone boundary.
+export function formatJoinDate (civil) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(civil ?? '')
+  return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : ''
+}
+
+// The letter supplies the "$", so the amount is bare: whole dollars as
+// "40", anything else to the cent ("8.33").
+export function formatDues (amount) {
+  if (amount === null || amount === undefined) return ''
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(2)
+}
+
 export function labelRowsForCsv (labels) {
-  return (labels ?? []).map(({ salutations, ...label }) => ({
+  return (labels ?? []).map(({ salutations, renewal, ...label }) => ({
     ...label,
     salutation: salutations?.firstName ?? '',
     salutationNickname: salutations?.nickname ?? '',
     salutationFullName: salutations?.fullName ?? '',
+    ...(renewal && {
+      village: renewal.villageName ?? '',
+      joinDate: formatJoinDate(renewal.joinDate),
+      monthlyDues: formatDues(renewal.monthlyDues),
+    }),
   }))
 }

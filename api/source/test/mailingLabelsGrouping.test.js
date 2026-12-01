@@ -2,7 +2,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const {
-  normalizeAddress, composeName, composeSalutations, groupByAddress,
+  normalizeAddress, composeName, composeSalutations, composeRenewal, groupByAddress,
 } = require('../service/mailingLabels/groupByAddress')
 
 const at = (firstName, lastName, street, extra = {}) => ({
@@ -196,4 +196,34 @@ test('groupByAddress gives each label the salutations for its recipients', () =>
     at('Pat', 'Jones', '456 Oak Ave', { zip: '05999' }),
   ])
   assert.deepEqual(result.labels.map(l => l.salutations.firstName), ['Jane and John', 'Pat'])
+})
+
+// Renewal-letter fields (VG-202612-549).
+const renewing = (firstName, joinDate, monthlyDues, extra = {}) =>
+  at(firstName, 'Klepper', '9 Oak St', { villageName: 'Barrington', joinDate, monthlyDues, ...extra })
+
+test('composeRenewal: a couple who joined days apart gets the earliest date and the one dues figure', () => {
+  const out = composeRenewal([renewing('Linda', '2020-05-08', 40), renewing('Allan', '2020-05-01', 40)], { includeDues: true })
+  assert.deepEqual(out, { villageName: 'Barrington', joinDate: '2020-05-01', monthlyDues: 40 })
+})
+
+test('composeRenewal: dues missing on every row, or in conflict, is null rather than a guess', () => {
+  assert.equal(composeRenewal([renewing('Elaine', '2025-09-15', null)], { includeDues: true }).monthlyDues, null)
+  assert.equal(composeRenewal([renewing('A', '2025-01-15', 10), renewing('B', '2025-01-15', 25)], { includeDues: true }).monthlyDues, null)
+})
+
+test('composeRenewal: one recorded amount wins over a row without one', () => {
+  const out = composeRenewal([renewing('A', '2020-01-01', 60), renewing('B', '2020-01-02', null)], { includeDues: true })
+  assert.equal(out.monthlyDues, 60)
+})
+
+test('composeRenewal: dues are absent, not null, without includeDues', () => {
+  const out = composeRenewal([renewing('Allan', '2020-05-01', 40)], { includeDues: false })
+  assert.ok(!('monthlyDues' in out))
+})
+
+test('groupByAddress adds renewal only when asked', () => {
+  const rows = [renewing('Allan', '2020-05-01', 40)]
+  assert.ok(!('renewal' in groupByAddress(rows).labels[0]))
+  assert.equal(groupByAddress(rows, { renewal: true, includeDues: true }).labels[0].renewal.monthlyDues, 40)
 })

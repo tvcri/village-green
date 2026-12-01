@@ -3323,6 +3323,30 @@ paths:
                           type: string
                           nullable: true
                           description: Primary recipient's last name, for client-side sorting
+                        renewal:
+                          type: object
+                          description: >-
+                            Renewal-letter fields, present only for the
+                            join-month audience. joinDate is the earliest
+                            join date of the envelope's recipients.
+                            monthlyDues is the household's monthly dues (a
+                            Secondary's comes from their Primary while the
+                            Primary is an active member); it is null when
+                            none is recorded or the recipients' amounts
+                            differ, and absent without
+                            member:read_financial.
+                          required: [villageName, joinDate]
+                          properties:
+                            villageName:
+                              type: string
+                              nullable: true
+                            joinDate:
+                              type: string
+                              format: date
+                              nullable: true
+                            monthlyDues:
+                              type: number
+                              nullable: true
                   summary:
                     type: object
                     properties:
