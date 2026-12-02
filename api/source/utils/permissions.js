@@ -26,6 +26,7 @@ const catalog = {
   'fcv_hold:read':            { description: 'Read the JotForm sync\'s reports, remembered names and holds', requiresElevation: false },
   'fcv_hold:write':           { description: 'Write Friendly Calls & Visits reports and holds as the JotForm sync', requiresElevation: false },
   'fcv_hold:resolve':         { description: 'Resolve the JotForm sync\'s holds: match a name to a person, ignore it, or accept a date', requiresElevation: false },
+  'fcv_submission:import':    { description: 'Import Friendly Calls & Visits reports kept before JotForm (a one-off load; no UI)', requiresElevation: false },
   'training:admin':           { description: 'Manage the list of volunteer trainings', requiresElevation: false },
   'drop_reason:admin':        { description: 'Manage the lists of member and volunteer drop reasons', requiresElevation: false },
   'position:admin':           { description: 'Manage the list of volunteer positions', requiresElevation: false },
