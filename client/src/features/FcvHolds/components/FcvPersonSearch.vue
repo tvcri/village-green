@@ -109,6 +109,10 @@ const role = computed(() => roleLabel(props.hold.role))
     </ul>
     <div v-if="several && added.length" class="together">
       <p class="visited">Visited together: {{ together }}</p>
+      <span class="removes">
+        <button v-for="a in added" :key="a.personId" type="button" class="remove" :disabled="busy"
+          @click="toggle(a)">Remove {{ a.displayName ?? a.fullName }}</button>
+      </span>
       <button type="button" class="go" :disabled="busy || added.length < 2" @click="emit('chooseSeveral', added)">
         Match to these {{ added.length }} members
       </button>
@@ -143,6 +147,8 @@ const role = computed(() => roleLabel(props.hold.role))
 .row .add.on { border-color: var(--p-primary-color); }
 .together { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .visited { margin: 0; font-size: 0.9rem; }
+.removes { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.remove { font: inherit; font-size: 0.8rem; cursor: pointer; background: none; border: 1px solid var(--p-content-border-color); border-radius: 6px; padding: 0.15rem 0.5rem; color: var(--p-text-muted-color); }
 .go {
   font: inherit; cursor: pointer; border-radius: 6px; padding: 0.4rem 0.75rem;
   background: var(--p-primary-color); color: var(--p-primary-contrast-color); border: 1px solid var(--p-primary-color);
