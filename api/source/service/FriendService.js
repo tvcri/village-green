@@ -4,7 +4,8 @@ const dbUtils = require('./utils')
 
 module.exports.getFriends = async function ({ villageIdsGranted, villageId, volunteerPersonId, memberPersonId, dateStart, dateEnd, contactType, activityType, volunteerName, memberName }) {
   const columns = [
-    'CAST(fcv.id AS CHAR) AS friendId',
+    "IF(fsm.memberPersonId IS NOT NULL, CONCAT(fcv.id, ':', fsm.memberPersonId), CAST(fcv.id AS CHAR)) AS friendId",
+    'CAST(fcv.id AS CHAR) AS submissionId',
     "DATE_FORMAT(fcv.visitDate, '%Y-%m-%d') AS visitDate",
     'fcv.timeSpentMinutes',
     'fcv.contactType',
@@ -20,7 +21,7 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
       JSON_OBJECT('personId', CAST(pv.id AS CHAR), 'fullName', pv.fullName),
       JSON_OBJECT('rawName', fcv.rawVolunteerName)
     ) AS volunteer`,
-    `IF(fcv.memberPersonId IS NOT NULL,
+    `IF(fsm.memberPersonId IS NOT NULL,
       JSON_OBJECT('personId', CAST(pm.id AS CHAR), 'fullName', pm.fullName),
       JSON_OBJECT('rawName', fcv.rawMemberName)
     ) AS member`
@@ -29,7 +30,8 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
     'fcv_submission fcv',
     'LEFT JOIN village v ON v.id = fcv.villageId',
     'LEFT JOIN person pv ON pv.id = fcv.volunteerPersonId',
-    'LEFT JOIN person pm ON pm.id = fcv.memberPersonId'
+    'LEFT JOIN fcv_submission_member fsm ON fsm.submissionId = fcv.id',
+    'LEFT JOIN person pm ON pm.id = fsm.memberPersonId'
   ])
   // A report the JotForm sync is holding (fcv_submission.held set) is not a
   // Friends row until staff resolve the hold; this applies to every caller.
@@ -52,7 +54,7 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
     predicates.binds.push(volunteerPersonId)
   }
   if (memberPersonId) {
-    predicates.statements.push('fcv.memberPersonId = ?')
+    predicates.statements.push('fsm.memberPersonId = ?')
     predicates.binds.push(memberPersonId)
   }
   if (dateStart) {
@@ -76,11 +78,15 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
     predicates.binds.push(`%${volunteerName}%`, `%${volunteerName}%`)
   }
   if (memberName) {
-    predicates.statements.push('(pm.fullName LIKE ? OR fcv.rawMemberName LIKE ?)')
+    // The typed name counts for a report with at most one member. A split
+    // report's typed text names everyone ("Peter and Edith"), so there it
+    // would match every member's row; those rows match on the person only.
+    predicates.statements.push(`(pm.fullName LIKE ? OR (fcv.rawMemberName LIKE ?
+      AND (SELECT COUNT(*) FROM fcv_submission_member x WHERE x.submissionId = fcv.id) <= 1))`)
     predicates.binds.push(`%${memberName}%`, `%${memberName}%`)
   }
 
-  const orderBy = ['fcv.visitDate DESC', 'fcv.id DESC']
+  const orderBy = ['fcv.visitDate DESC', 'fcv.id DESC', 'fsm.memberPersonId']
   const sql = dbUtils.makeQueryString({ columns, joins, predicates, orderBy, format: true })
   const [rows] = await dbUtils.pool.query(sql)
   return rows

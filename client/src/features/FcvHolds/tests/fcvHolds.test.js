@@ -23,6 +23,14 @@ describe('answerFor', () => {
     const m = indexNameMatches([{ role: 'member', villageId: '4', nameKey: 'mary major', personId: '90', ignore: false }])
     expect(answerFor(nameHold(), m, reports)).toEqual({ kind: 'match', personId: '90' })
   })
+  it('reads a split name answer as several members', () => {
+    const m = indexNameMatches([{ role: 'member', villageId: '4', nameKey: 'mary major', personId: '485', personIds: ['485', '486'], ignore: false }])
+    expect(answerFor(nameHold(), m, reports)).toEqual({ kind: 'split', personIds: ['485', '486'] })
+  })
+  it('keeps a one-member personIds a plain match', () => {
+    const m = indexNameMatches([{ role: 'member', villageId: '4', nameKey: 'mary major', personId: '90', personIds: ['90'], ignore: false }])
+    expect(answerFor(nameHold(), m, reports)).toEqual({ kind: 'match', personId: '90' })
+  })
   it('does not take an answer for another role or village', () => {
     const m = indexNameMatches([
       { role: 'volunteer', villageId: '4', nameKey: 'mary major', personId: '90', ignore: false },

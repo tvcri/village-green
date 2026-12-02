@@ -195,6 +195,9 @@ const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
   contactType: f.contactType ?? '',
   activityTypes: (f.activityTypes ?? []).join('; '),
   timeSpentMinutes: f.timeSpentMinutes,
+  // Every member's row from one report carries the report's full minutes;
+  // the shared id lets staff count a report's minutes once.
+  submissionId: f.submissionId ?? '',
   notes: f.notes ?? ''
 })))
 
@@ -206,6 +209,7 @@ const columnsForCsv = computed(() => [
   { header: 'Contact Type', key: 'contactType' },
   { header: 'Activities', key: 'activityTypes' },
   { header: 'Time (minutes)', key: 'timeSpentMinutes' },
+  { header: 'Report', key: 'submissionId' },
   { header: 'Notes', key: 'notes' }
 ])
 

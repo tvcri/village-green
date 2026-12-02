@@ -3674,12 +3674,16 @@ paths:
                 items:
                   type: object
                   additionalProperties: false
-                  required: [role, nameKey, villageId, personId, ignore]
+                  required: [role, nameKey, villageId, personId, personIds, ignore]
                   properties:
                     role: { type: string }
                     nameKey: { type: string }
                     villageId: { $ref: '#/components/schemas/StringIntIdNullable' }
                     personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+                    personIds:
+                      type: array
+                      description: The members a split names, sorted; [personId] for a single match; [] for an ignore.
+                      items: { $ref: '#/components/schemas/StringIntId' }
                     ignore: { type: boolean }
         default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
       security: [ { oauth: [ vg:friends:sync:read ] } ]
@@ -3728,6 +3732,8 @@ paths:
       summary: Answer a hold
       description: >-
         A name hold takes { personId } (match the name to that person),
+        { personIds } (a member name hold only: the name stands for 2 to 10
+        members, each of whom must hold a member record),
         { ignore: true } (ignore the name, in every report from that village
         in that role), or { submissionId, ignore } (ignore one of the hold's
         reports, or with ignore false take that back; the name stays open). A
@@ -3748,6 +3754,7 @@ paths:
               additionalProperties: false
               properties:
                 personId: { $ref: '#/components/schemas/StringIntId' }
+                personIds: { type: array, items: { $ref: '#/components/schemas/StringIntId' } }
                 submissionId: { $ref: '#/components/schemas/FcvBigId' }
                 ignore: { type: boolean }
                 accept: { type: boolean }
@@ -4040,6 +4047,13 @@ components:
         memberLast: { type: string, maxLength: 100, nullable: true }
         rawMemberName: { type: string, maxLength: 200, nullable: true }
         memberPersonId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        memberPersonIds:
+          description: The members the report is about, ascending by id. Optional in a PUT, where memberPersonId alone means one member; when both are sent, memberPersonId must be the first.
+          type: array
+          nullable: true
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/StringIntId' }
         memberMatch: { type: string, maxLength: 16, nullable: true }
         visitDate: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$', nullable: true }
         timeSpentMinutes: { type: integer, minimum: 0, nullable: true }
@@ -4056,7 +4070,7 @@ components:
         - type: object
           required: [id, submittedAt, jotformUpdatedAt, villageId, villageName, volunteerFirst, volunteerLast,
             rawVolunteerName, volunteerEmail, volunteerPersonId, volunteerMatch, memberFirst, memberLast,
-            rawMemberName, memberPersonId, memberMatch, visitDate, timeSpentMinutes, contactType, activityTypes,
+            rawMemberName, memberPersonId, memberPersonIds, memberMatch, visitDate, timeSpentMinutes, contactType, activityTypes,
             activityOther, notes, reportingTag, held, decision]
     FcvSyncHoldPut:
       type: object
@@ -4481,6 +4495,7 @@ components:
       type: object
       required:
         - friendId
+        - submissionId
         - visitDate
         - timeSpentMinutes
         - contactType
@@ -4494,6 +4509,9 @@ components:
       properties:
         friendId:
           type: string
+          description: '"<submissionId>:<memberPersonId>", or "<submissionId>" for a report with no member row.'
+        submissionId:
+          $ref: '#/components/schemas/FcvBigId'
         visitDate:
           type: string
           format: date

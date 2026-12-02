@@ -4,6 +4,7 @@ import { vgCall } from '../../lib/ops.js'
 import { tokens } from '../../lib/context.js'
 import { users, persons, villages } from '../../setup/fixtures.js'
 import { auditRows } from '../audit/lib.js'
+import { withDb } from '../../lib/db.js'
 
 // /friends/sync/*: the JotForm sync's endpoints (reports, remembered names,
 // holds) and the staff resolution of a hold. Reads and the sync's writes are
@@ -47,8 +48,79 @@ test('put then get a submission round-trips every writable column', async () => 
   const put = await putSub(id, row)
   assert.equal(put.status, 200)
   const got = await subById(id)
-  assert.deepEqual(got, { ...row, decision: null })
+  assert.deepEqual(got, { ...row, memberPersonIds: [row.memberPersonId], decision: null })
   assert.deepEqual(put.json, got)
+})
+
+const memberIds = (id) => withDb(async c => (await c.query(
+  'SELECT CAST(memberPersonId AS CHAR) AS m FROM fcv_submission_member WHERE submissionId = ? ORDER BY memberPersonId', [id]))[0].map(r => r.m))
+
+test('put with memberPersonIds stores them sorted; memberPersonId is the first', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  const put = await putSub(id, { ...fullRow(id), memberPersonId: null, memberPersonIds: [b, a] })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.json.memberPersonIds, [a, b])
+  assert.equal(put.json.memberPersonId, a)
+  const got = await subById(id)
+  assert.deepEqual(got.memberPersonIds, [a, b])
+  assert.equal(got.memberPersonId, a)
+  assert.deepEqual(await memberIds(id), [a, b])
+})
+
+test('a re-put with only memberPersonId replaces the member rows', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  await putSub(id, { ...fullRow(id), memberPersonId: null, memberPersonIds: [a, b] })
+  const put = await putSub(id, { ...fullRow(id), memberPersonId: a })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.json.memberPersonIds, [a])
+  assert.deepEqual(await memberIds(id), [a])
+})
+
+test('a name hold with no member stores no member rows', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const put = await putSub(id, { ...fullRow(id), held: 'name', memberPersonId: null, memberMatch: null })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.json.memberPersonIds, [])
+  assert.equal(put.json.memberPersonId, null)
+  assert.deepEqual(await memberIds(id), [])
+})
+
+test('put naming a member that does not exist is 422 naming memberPersonIds', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const res = await putSub(id, { ...fullRow(id), memberPersonId: null, memberPersonIds: [String(persons.quahogMember.id), '999999'] })
+  assert.equal(res.status, 422)
+  assert.match(JSON.stringify(res.json), /memberPersonIds/)
+  assert.equal(await subById(id), undefined)
+})
+
+test('put with memberPersonId not first of memberPersonIds is 422', async () => {
+  const id = newId()
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  assert.equal((await putSub(id, { ...fullRow(id), memberPersonId: b, memberPersonIds: [a, b] })).status, 422)
+})
+
+test('a sheet-sourced report is invisible to the sync', async (t) => {
+  const id = newId()
+  t.after(() => withDb(c => c.query('DELETE FROM fcv_submission WHERE id = ?', [id])))
+  await withDb(c => c.query(
+    `INSERT INTO fcv_submission (id, source, visitDate, timeSpentMinutes, contactType, submittedAt)
+     VALUES (?, 'sheet', '2026-09-30', 10, 'Phone', '2099-06-06 06:06:06')`, [id]))
+  assert.equal(await subById(id), undefined)
+  const state = (await vgCall('getFcvSyncState', {}, { token: jf })).json
+  assert.notEqual(state.cursor, '2099-06-06 06:06:06')
+  const subs = (await getSubs()).json
+  assert.equal(state.count, subs.length)
+  const put = await putSub(id, fullRow(id))
+  assert.equal(put.status, 422)
+  assert.match(JSON.stringify(put.json), /not a JotForm report/)
+  assert.equal((await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })).status, 404)
+  assert.equal((await withDb(async c => (await c.query('SELECT COUNT(*) n FROM fcv_submission WHERE id = ?', [id]))[0][0].n)), 1)
 })
 
 test('put ignores decision in the body', async () => {
@@ -211,14 +283,14 @@ test('resolution on a name hold writes fcv_name_match and is returned by name-ma
   assert.equal(res.json.state, 'open')
   const find = async () => (await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json
     .find(m => m.nameKey === h.nameKey)
-  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: p1, ignore: false })
+  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: p1, personIds: [p1], ignore: false })
   // again: replaces the person
   const p2 = String(persons.innsmouthVolunteer.id)
   assert.equal((await resolve(open.holdId, { personId: p2 })).status, 200)
   assert.equal((await find()).personId, p2)
   // then ignore
   assert.equal((await resolve(open.holdId, { ignore: true })).status, 200)
-  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: null, ignore: true })
+  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: null, personIds: [], ignore: true })
 })
 
 test('a resolution is audited under the hold, naming the acting user', async () => {
@@ -350,6 +422,58 @@ test('a resolution must name a person who holds the hold\'s role', async () => {
   const mopen = await openOf(mh)
   assert.equal((await resolve(mopen.holdId, { personId: String(persons.quahogVolunteer.id) })).status, 422)
   assert.equal((await resolve(mopen.holdId, { personId: String(persons.quahogMember.id) })).status, 200)
+  await putHolds([])
+})
+
+test('a member name hold takes several members: stored, returned, replaced and cleared', async () => {
+  const mh = nameHold({ role: 'member' })
+  await putHolds([mh])
+  const open = await openOf(mh)
+  const a = String(persons.quahogMember.id)
+  const b = String(persons.innsmouthMember.id)
+  const c = String(persons.quahogDroppedMember.id) // Dropped still counts
+  const sorted = [a, b, c].sort((x, y) => Number(x) - Number(y))
+  const find = async () => (await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json.find(m => m.nameKey === mh.nameKey)
+  const res = await resolve(open.holdId, { personIds: [c, a, b] })
+  assert.equal(res.status, 200)
+  const m = await find()
+  assert.deepEqual(m.personIds, sorted) // read back as a parsed array, sorted
+  assert.equal(m.personId, sorted[0])
+  assert.equal(m.ignore, false)
+  // the audit names the list
+  const rows = await auditRows('fcvHold', open.holdId)
+  assert.deepEqual(rows[0].changes.diff.matchPersonIds, { old: null, new: sorted })
+  // re-answering with one person drops the stale list
+  assert.equal((await resolve(open.holdId, { personId: a })).status, 200)
+  assert.deepEqual((await find()).personIds, [a])
+  // a split, then an ignore, leaves no list
+  assert.equal((await resolve(open.holdId, { personIds: [a, b] })).status, 200)
+  assert.equal((await resolve(open.holdId, { ignore: true })).status, 200)
+  const ig = await find()
+  assert.deepEqual(ig.personIds, [])
+  assert.equal(ig.personId, null)
+  assert.equal(ig.ignore, true)
+  await putHolds([])
+})
+
+test('a split names only members; a volunteer hold takes none', async () => {
+  const mh = nameHold({ role: 'member' })
+  const vh = nameHold()
+  await putHolds([mh, vh])
+  const mopen = await openOf(mh)
+  const vopen = await openOf(vh)
+  const a = String(persons.quahogMember.id)
+  const v = String(persons.quahogVolunteer.id)
+  const res = await resolve(mopen.holdId, { personIds: [a, v] })
+  assert.equal(res.status, 422)
+  assert.match(JSON.stringify(res.json), new RegExp(`person ${v} is not a member`))
+  assert.equal((await resolve(mopen.holdId, { personIds: [a, '2000000000'] })).status, 422)
+  assert.equal((await resolve(mopen.holdId, { personIds: [a] })).status, 422)
+  assert.equal((await resolve(mopen.holdId, { personIds: [a, a] })).status, 422)
+  assert.equal((await auditRows('fcvHold', mopen.holdId)).length, 0)
+  const matches = (await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json
+  assert.equal(matches.filter(m => m.nameKey === mh.nameKey).length, 0)
+  assert.equal((await resolve(vopen.holdId, { personIds: [a, String(persons.innsmouthMember.id)] })).status, 422)
   await putHolds([])
 })
 

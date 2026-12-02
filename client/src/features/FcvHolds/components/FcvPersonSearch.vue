@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import InputText from 'primevue/inputtext'
-import { getPersons } from '../../PersonList/api/personApi.js'
+import { getPerson, getPersons } from '../../PersonList/api/personApi.js'
 import { initialSearch, mergeResults, roleLabel, searchQueries, statusLine, withRole } from '../lib/fcvHolds.js'
 
 // Finds the person a typed name means. The sync found nobody close enough
@@ -12,7 +12,8 @@ const props = defineProps({
   hold: { type: Object, required: true },
   busy: { type: Boolean, default: false },
 })
-const emit = defineEmits(['choose'])
+const emit = defineEmits(['choose', 'chooseSeveral'])
+const MAX_SEVERAL = 10 // the API's limit on a split
 
 const inputId = computed(() => `fcv-search-${props.hold.holdId}`)
 const query = ref(initialSearch(props.hold))
@@ -61,6 +62,42 @@ watch(() => props.hold.holdId, () => {
 })
 onMounted(run)
 
+// Member holds only: a typed name can stand for several members who visited
+// together. The search row carries only fullName, so each added member's
+// displayName ("First Last") is fetched for the running-text line. Until it
+// arrives, or if it can't be fetched, the line shows a placeholder rather than
+// the "Last, First" form, which never goes in a sentence.
+const several = computed(() => props.hold.role === 'member')
+const added = ref([])
+const isAdded = (p) => added.value.some(a => a.personId === p.personId)
+async function toggle (p) {
+  if (isAdded(p)) {
+    added.value = added.value.filter(a => a.personId !== p.personId)
+    return
+  }
+  if (added.value.length >= MAX_SEVERAL) return
+  added.value = [...added.value, { ...p }]
+  const found = await getPerson(p.personId).catch(() => null)
+  const mine = added.value.find(a => a.personId === p.personId)
+  if (!mine) return
+  if (found?.displayName) mine.displayName = found.displayName
+  else mine.nameFailed = true
+}
+const full = computed(() => added.value.length >= MAX_SEVERAL)
+// A person not on a full list can be neither added nor, mid-list, picked.
+const blocked = (p) => full.value && !isAdded(p)
+const sentenceName = (a) => a.displayName ?? (a.nameFailed ? 'a member (name unavailable)' : '…')
+// Once a list is being built, a click on a name adds or removes that person;
+// with nothing added it matches the one person at once.
+function pick (p) {
+  if (several.value && added.value.length) {
+    if (!blocked(p)) toggle(p)
+  }
+  else emit('choose', p)
+}
+const together = computed(() => added.value.map(sentenceName).join(', '))
+watch(() => props.hold.holdId, () => { added.value = [] })
+
 const role = computed(() => roleLabel(props.hold.role))
 </script>
 
@@ -71,16 +108,32 @@ const role = computed(() => roleLabel(props.hold.role))
       autocomplete="off" />
     <p class="hint">Searches every village, Dropped {{ role }}s included. Only {{ role }}s are listed.</p>
     <ul class="results" :aria-busy="searching">
-      <li v-for="p in results" :key="p.personId">
-        <button type="button" :disabled="busy" @click="emit('choose', p)">
+      <li v-for="p in results" :key="p.personId" class="row">
+        <button type="button" class="pick" :disabled="busy || (several && added.length > 0 && blocked(p))" @click="pick(p)">
           <span class="name">{{ p.fullName }}</span>
           <span class="meta">{{ statusLine(p, hold.role) }}</span>
+        </button>
+        <button v-if="several" type="button" class="add" :class="{ on: isAdded(p) }"
+          :title="isAdded(p) ? 'Take off the list' : 'Add to the members who visited together'"
+          :disabled="busy || blocked(p)" @click="toggle(p)">
+          {{ isAdded(p) ? 'Added' : 'Add' }}<span class="sr-only"> {{ p.fullName }}</span>
         </button>
       </li>
       <li v-if="searched && !searching && !results.length" class="none">
         No {{ role }}s match. Try the first name, part of the last name, or an email.
       </li>
     </ul>
+    <div v-if="several && added.length" class="together">
+      <p class="visited">Visited together: {{ together }}</p>
+      <span class="removes">
+        <button v-for="a in added" :key="a.personId" type="button" class="remove" :disabled="busy"
+          @click="toggle(a)">Remove {{ sentenceName(a) }}</button>
+      </span>
+      <p v-if="full" class="hint">A report can name at most {{ MAX_SEVERAL }} members.</p>
+      <button v-if="added.length >= 2" type="button" class="go" :disabled="busy" @click="emit('chooseSeveral', added)">
+        Match to these {{ added.length }} members
+      </button>
+    </div>
   </div>
 </template>
 
@@ -90,6 +143,8 @@ const role = computed(() => roleLabel(props.hold.role))
 .box { max-width: 24rem; width: 100%; }
 .hint { margin: 0; font-size: 0.8rem; color: var(--p-text-muted-color); }
 .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; max-height: 15rem; overflow: auto; }
+.row { display: flex; gap: 0.35rem; }
+.row .pick { flex: 1; min-width: 0; }
 .results button {
   width: 100%;
   display: flex;
@@ -105,6 +160,18 @@ const role = computed(() => roleLabel(props.hold.role))
   padding: 0.4rem 0.65rem;
   cursor: pointer;
 }
+.row .add { width: auto; flex: none; justify-content: center; }
+.row .add.on { border-color: var(--p-primary-color); }
+.together { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.visited { margin: 0; font-size: 0.9rem; }
+.removes { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.remove { font: inherit; font-size: 0.8rem; cursor: pointer; background: none; border: 1px solid var(--p-content-border-color); border-radius: 6px; padding: 0.15rem 0.5rem; color: var(--p-text-muted-color); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.go {
+  font: inherit; cursor: pointer; border-radius: 6px; padding: 0.4rem 0.75rem;
+  background: var(--p-primary-color); color: var(--p-primary-contrast-color); border: 1px solid var(--p-primary-color);
+}
+.go:disabled { cursor: default; opacity: 0.6; }
 .results button:hover:not(:disabled) { border-color: var(--p-primary-color); }
 .results button:disabled { cursor: default; opacity: 0.6; }
 .meta { color: var(--p-text-muted-color); font-size: 0.85rem; }

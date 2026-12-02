@@ -128,4 +128,17 @@ describe('FcvHoldCard', () => {
     await fireEvent.click(getByRole('button', { name: 'Accept the date' }))
     expect((await findByRole('alert')).textContent).toContain('person 9 is not a member')
   })
+
+  it('names every member of a split answer', () => {
+    const { getByText } = mount({
+      hold: nameHold, reports,
+      answer: { kind: 'split', personIds: ['485', '486'] }, answerNames: ['David Albrektson', 'Jeanne Albrektson'],
+    })
+    expect(getByText('Matched to David Albrektson and Jeanne Albrektson.')).toBeTruthy()
+  })
+
+  it('falls back to ids for a split whose names are not known yet', () => {
+    const { getByText } = mount({ hold: nameHold, reports, answer: { kind: 'split', personIds: ['485', '486'] } })
+    expect(getByText('Matched to person 485 and person 486.')).toBeTruthy()
+  })
 })

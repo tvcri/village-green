@@ -7,7 +7,7 @@ import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
 import FcvHoldCard from './FcvHoldCard.vue'
-import { allReportsIgnored, answerFor, dateProblem, formatDate, indexNameMatches, reportTally, reportsFor, roleLabel, searchTextOf } from '../lib/fcvHolds.js'
+import { allReportsIgnored, answerFor, dateProblem, formatDate, indexNameMatches, joinNames, reportTally, reportsFor, roleLabel, searchTextOf } from '../lib/fcvHolds.js'
 import { getFcvHolds, getFcvNameMatches, getFcvSubmissions, resolveFcvHold } from '../api/fcvHoldApi.js'
 import { getPerson } from '../../PersonList/api/personApi.js'
 import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
@@ -57,7 +57,8 @@ const loaded = ref(false)
 // Names for the people answers point at; the remembered answers carry ids.
 async function fillPersonNames (rows) {
   const missing = [...new Set(rows
-    .map(r => r.answer?.kind === 'match' ? r.answer.personId : null)
+    .flatMap(r => r.answer?.kind === 'match' ? [r.answer.personId]
+      : r.answer?.kind === 'split' ? r.answer.personIds : [])
     .filter(id => id && !personNames.value.has(id)))]
   if (!missing.length) return
   const found = await Promise.all(missing.map(id => getPerson(id).catch(() => null)))
@@ -117,6 +118,7 @@ const rows = computed(() => holds.value.map(hold => {
     villageName,
     answer,
     answerName: answer?.kind === 'match' ? personNames.value.get(answer.personId) ?? null : null,
+    answerNames: answer?.kind === 'split' ? answer.personIds.map(id => personNames.value.get(id) ?? null) : null,
     tally: reportTally(hold, reports),
     allIgnored: allReportsIgnored(hold, reports),
     text: searchTextOf(hold, reports, villageName),
@@ -163,7 +165,8 @@ async function act (row, action, payload) {
   const { hold } = row
   const reportLevel = action === 'ignoreReport' || action === 'unignoreReport'
   const body = action === 'match' ? { personId: String(payload.personId) }
-    : action === 'accept' ? { accept: true }
+    : action === 'split' ? { personIds: payload.map(p => String(p.personId)) }
+      : action === 'accept' ? { accept: true }
       : reportLevel ? { submissionId: String(payload.submissionId), ignore: action === 'ignoreReport' }
         : { ignore: true }
   await resolveFcvHold(hold.holdId, body)
@@ -192,7 +195,21 @@ async function act (row, action, payload) {
       personNames.value = next
     }
   }
-  const what = action === 'match'
+  let splitNames = null
+  if (action === 'split') {
+    const found = await Promise.all(payload.map(p => p.displayName
+      ? p.displayName
+      : getPerson(p.personId).then(x => x?.displayName ?? null).catch(() => null)))
+    if (found.every(Boolean)) {
+      splitNames = found
+      const next = new Map(personNames.value)
+      payload.forEach((p, i) => next.set(String(p.personId), found[i]))
+      personNames.value = next
+    }
+  }
+  const what = action === 'split'
+    ? (splitNames ? `“${hold.rawName}” will match ${joinNames(splitNames)}` : `“${hold.rawName}” will be matched to ${payload.length} members`)
+    : action === 'match'
     ? (matchedName ? `“${hold.rawName}” will match ${matchedName}` : `“${hold.rawName}” will be matched`)
     : action === 'accept' ? 'The date will be accepted'
       : hold.kind === 'name' ? `“${hold.rawName}” will be ignored` : 'The report will be ignored'
@@ -248,7 +265,7 @@ async function act (row, action, payload) {
       </nav>
       <section v-if="selected" class="pane" aria-live="polite">
         <FcvHoldCard :hold="selected.hold" :reports="selected.reports" :answer="selected.answer"
-          :answer-name="selected.answerName" :village-name="selected.villageName" :can-resolve="canResolve"
+          :answer-name="selected.answerName" :answer-names="selected.answerNames" :village-name="selected.villageName" :can-resolve="canResolve"
           :act="(a, p) => act(selected, a, p)" />
       </section>
     </div>
