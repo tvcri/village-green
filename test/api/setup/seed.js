@@ -9,7 +9,7 @@ import { villages, users, taskUsers, persons, members, volunteers, volunteerCapa
 const TABLES = [
   'audit_event',
   'enrollment_request',
-  'notification_event', 'service_request', 'fcv_submission', 'fcv_hold', 'fcv_name_match', 'volunteer_vetting',
+  'notification_event', 'service_request', 'fcv_submission_member', 'fcv_submission', 'fcv_hold', 'fcv_name_match', 'volunteer_vetting',
   'volunteer_training', 'volunteer_position', 'training', 'position',
   'volunteer_capability', 'volunteer_village_associate', 'volunteer_pause', 'volunteer', 'member_circle_preference', 'member',
   'person_image', 'person_contact', 'person_language', 'person_race', 'person_circle',
@@ -33,8 +33,9 @@ const EXPECTED_COLUMNS = {
   service_request: ['id', 'requestNumber', 'villageId', 'memberPersonId', 'volunteerPersonId',
     'status', 'serviceName', 'destination', 'transportationType', 'createdAt', 'serviceDate', 'finishTime'],
   service_request_destination: ['serviceRequestId', 'destination'],
-  fcv_submission: ['id', 'villageId', 'volunteerPersonId', 'memberPersonId', 'visitDate',
+  fcv_submission: ['id', 'villageId', 'volunteerPersonId', 'visitDate',
     'timeSpentMinutes', 'contactType', 'activityTypes', 'notes', 'submittedAt'],
+  fcv_submission_member: ['submissionId', 'memberPersonId'],
 }
 
 // The role catalog (role / role_permission) comes from the fresh-scaffold dump
@@ -219,12 +220,18 @@ export async function seed () {
     for (const f of Object.values(fcvSubmissions)) {
       await conn.query(
         `INSERT INTO fcv_submission
-           (id, villageId, volunteerPersonId, memberPersonId, visitDate, timeSpentMinutes,
+           (id, villageId, volunteerPersonId, visitDate, timeSpentMinutes,
             contactType, activityTypes, notes, submittedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?)`,
-        [f.id, f.villageId, f.volunteerPersonId, f.memberPersonId, f.visitDate, f.timeSpentMinutes,
+         VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?)`,
+        [f.id, f.villageId, f.volunteerPersonId, f.visitDate, f.timeSpentMinutes,
           f.contactType, JSON.stringify(f.activityTypes), f.notes, f.submittedAt],
       )
+      if (f.memberPersonId) {
+        await conn.query(
+          'INSERT INTO fcv_submission_member (submissionId, memberPersonId) VALUES (?, ?)',
+          [f.id, f.memberPersonId],
+        )
+      }
     }
 
     // Last: reads the rows just seeded (active_volunteer is a view over them).

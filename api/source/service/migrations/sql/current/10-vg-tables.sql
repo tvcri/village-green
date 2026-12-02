@@ -254,6 +254,7 @@ CREATE TABLE `fcv_name_match` (
   `ignore` tinyint(1) NOT NULL DEFAULT '0',
   `createdAt` datetime(3) DEFAULT CURRENT_TIMESTAMP(3),
   `createdUserId` int DEFAULT NULL,
+  `personIds` json DEFAULT NULL,
   PRIMARY KEY (`role`,`nameKey`,`villageId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -268,7 +269,6 @@ CREATE TABLE `fcv_submission` (
   `villageName` varchar(200) DEFAULT NULL,
   `volunteerPersonId` int DEFAULT NULL,
   `rawVolunteerName` varchar(200) DEFAULT NULL,
-  `memberPersonId` int DEFAULT NULL,
   `rawMemberName` varchar(200) DEFAULT NULL,
   `visitDate` date DEFAULT NULL,
   `timeSpentMinutes` int DEFAULT NULL,
@@ -290,14 +290,28 @@ CREATE TABLE `fcv_submission` (
   `decision` varchar(8) DEFAULT NULL,
   `decidedAt` datetime(3) DEFAULT NULL,
   `decidedUserId` int DEFAULT NULL,
+  `source` varchar(8) NOT NULL DEFAULT 'jotform',
   PRIMARY KEY (`id`),
   KEY `idx_village` (`villageId`),
   KEY `idx_volunteer` (`volunteerPersonId`),
-  KEY `idx_member` (`memberPersonId`),
   KEY `idx_held` (`held`),
-  CONSTRAINT `fk_fcv_member` FOREIGN KEY (`memberPersonId`) REFERENCES `person` (`id`),
+  KEY `idx_source` (`source`),
   CONSTRAINT `fk_fcv_village` FOREIGN KEY (`villageId`) REFERENCES `village` (`id`),
   CONSTRAINT `fk_fcv_volunteer` FOREIGN KEY (`volunteerPersonId`) REFERENCES `person` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+--
+-- Table structure for table `fcv_submission_member`
+--
+
+DROP TABLE IF EXISTS `fcv_submission_member`;
+CREATE TABLE `fcv_submission_member` (
+  `submissionId` bigint unsigned NOT NULL,
+  `memberPersonId` int NOT NULL,
+  PRIMARY KEY (`submissionId`,`memberPersonId`),
+  KEY `idx_member` (`memberPersonId`),
+  CONSTRAINT `fk_fcv_sm_member` FOREIGN KEY (`memberPersonId`) REFERENCES `person` (`id`),
+  CONSTRAINT `fk_fcv_sm_submission` FOREIGN KEY (`submissionId`) REFERENCES `fcv_submission` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
@@ -1230,4 +1244,4 @@ DELIMITER ;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-11-30 23:21:48
+-- Dump completed on 2026-12-02 18:25:45

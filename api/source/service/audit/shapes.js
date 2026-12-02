@@ -41,10 +41,12 @@ const shapes = {
     // person_image: images carry no history (Chris Daley, Part 4) — deliberately not folded.
     // fcv_name_match/fcv_hold: the JotForm sync's remembered name matches and
     // holds (0037); no FK, like the sync_* tables.
+    // fcv_submission_member: the members a report names (0039); the report is
+    // the record, so it is listed rather than folded.
     // sync_field/sync_hold/sync_log: the LGL sync's own records about a person
     // (0033). They carry no FK, so the boot scan never sees them; listed so the
     // registry still names every table that holds a personId.
-    relatedTables: ['enrollment_request', 'fcv_hold', 'fcv_name_match', 'fcv_submission', 'person_image', 'sync_field', 'sync_hold', 'sync_log'],
+    relatedTables: ['enrollment_request', 'fcv_hold', 'fcv_name_match', 'fcv_submission', 'fcv_submission_member', 'person_image', 'sync_field', 'sync_hold', 'sync_log'],
     sets: {
       circles: {
         kind: 'values',
