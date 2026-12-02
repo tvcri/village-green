@@ -104,9 +104,12 @@ module.exports.deleteSubmission = async function (submissionId) {
 module.exports.getNameMatches = async function () {
   const [rows] = await dbUtils.pool.query(
     `SELECT role, nameKey, ${idStr('NULLIF(villageId, 0)')} AS villageId, ${idStr('personId')} AS personId,
-            \`ignore\` AS ignored
+            personIds, \`ignore\` AS ignored
      FROM fcv_name_match ORDER BY role, nameKey, villageId`)
-  return rows.map(({ ignored, ...m }) => ({ ...m, ignore: Boolean(ignored) }))
+  // personIds: a split's list; else [personId]; else [] (an ignore).
+  return rows.map(({ ignored, personIds, ...m }) => ({
+    ...m, personIds: personIds ?? (m.personId ? [m.personId] : []), ignore: Boolean(ignored)
+  }))
 }
 
 // ---- holds ----
@@ -224,24 +227,34 @@ module.exports.resolveHold = async function (holdId, body, userId) {
         before = { reportDecision: { submissionId: answer.submissionId, decision: prior.decision } }
         after = { reportDecision: { submissionId: answer.submissionId, decision } }
       } else if (hold.kind === 'name') {
-        if (answer.kind === 'match') {
-          const [[p]] = await connection.query('SELECT id FROM person WHERE id = ?', [answer.personId])
-          if (!p) throw new SmError.UnprocessableError(`no person ${answer.personId}`)
-          // The person must hold the hold's role; a Dropped record counts.
-          const [[held]] = await connection.query(
-            `SELECT 1 AS ok FROM ${hold.role === 'member' ? 'member' : 'volunteer'} WHERE personId = ? LIMIT 1`, [answer.personId])
-          if (!held) throw new SmError.UnprocessableError(`person ${answer.personId} is not a ${hold.role}`)
+        if (answer.kind === 'match' || answer.kind === 'split') {
+          const ids = answer.kind === 'match' ? [answer.personId] : answer.personIds
+          for (const id of ids) {
+            const [[p]] = await connection.query('SELECT id FROM person WHERE id = ?', [id])
+            if (!p) throw new SmError.UnprocessableError(`no person ${id}`)
+            // The person must hold the hold's role; a Dropped record counts.
+            const [[held]] = await connection.query(
+              `SELECT 1 AS ok FROM ${hold.role === 'member' ? 'member' : 'volunteer'} WHERE personId = ? LIMIT 1`, [id])
+            if (!held) throw new SmError.UnprocessableError(`person ${id} is not a ${hold.role}`)
+          }
         }
         const villageId = hold.villageId ?? 0
         const [[prior]] = await connection.query(
-          `SELECT ${idStr('personId')} AS personId, \`ignore\` AS ignored FROM fcv_name_match
+          `SELECT ${idStr('personId')} AS personId, personIds, \`ignore\` AS ignored FROM fcv_name_match
            WHERE role = ? AND nameKey = ? AND villageId = ? FOR UPDATE`, [hold.role, hold.nameKey, villageId])
+        // personId is the first of a split's ids; personIds is set only for a split.
+        const matchPersonId = answer.kind === 'match' ? answer.personId : answer.kind === 'split' ? answer.personIds[0] : null
+        const matchPersonIds = answer.kind === 'split' ? answer.personIds : null
         await connection.query(
-          'REPLACE INTO fcv_name_match (role, nameKey, villageId, personId, `ignore`, createdUserId) VALUES (?, ?, ?, ?, ?, ?)',
-          [hold.role, hold.nameKey, villageId, answer.kind === 'match' ? answer.personId : null,
+          'REPLACE INTO fcv_name_match (role, nameKey, villageId, personId, personIds, `ignore`, createdUserId) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [hold.role, hold.nameKey, villageId, matchPersonId, matchPersonIds && JSON.stringify(matchPersonIds),
             answer.kind === 'ignore' ? 1 : 0, userId])
-        before = { matchPersonId: prior ? prior.personId : null, matchIgnore: prior ? Boolean(prior.ignored) : null }
-        after = { matchPersonId: answer.kind === 'match' ? answer.personId : null, matchIgnore: answer.kind === 'ignore' }
+        before = {
+          matchPersonId: prior ? prior.personId : null,
+          matchPersonIds: prior ? prior.personIds ?? null : null,
+          matchIgnore: prior ? Boolean(prior.ignored) : null
+        }
+        after = { matchPersonId, matchPersonIds, matchIgnore: answer.kind === 'ignore' }
       } else {
         const [[prior]] = await connection.query(
           'SELECT decision FROM fcv_submission WHERE id = ? FOR UPDATE', [hold.submissionId])

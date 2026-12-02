@@ -15,6 +15,8 @@ const WRITABLE = [
 ]
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+// Ids ascending by numeric value (the order every id list is kept in).
+const sortIds = (ids) => [...ids].sort((a, b) => Number(a) - Number(b))
 const present = (v) => v !== undefined && v !== null && v !== ''
 
 // The subjectKey rule of fcv_hold: one open hold per key.
@@ -50,7 +52,7 @@ function memberIdsOf(body) {
   if (new Set(memberPersonIds).size !== memberPersonIds.length) {
     throw new UnprocessableError('memberPersonIds must not repeat an id')
   }
-  const sorted = [...memberPersonIds].sort((a, b) => Number(a) - Number(b))
+  const sorted = sortIds(memberPersonIds)
   if (memberPersonId && memberPersonId !== sorted[0]) {
     throw new UnprocessableError('memberPersonId must be the first of memberPersonIds')
   }
@@ -96,10 +98,21 @@ function validateResolution(hold, body) {
     case 'name':
       if (only('personId', typeof b.personId === 'string' && b.personId !== '')) return { kind: 'match', personId: b.personId }
       if (only('ignore', b.ignore === true)) return { kind: 'ignore' }
+      if (keys.includes('personIds')) {
+        if (hold.role !== 'member') throw new UnprocessableError('only a member name hold takes personIds')
+        if (!only('personIds', Array.isArray(b.personIds) &&
+            b.personIds.every(i => typeof i === 'string' && /^[0-9]{1,10}$/.test(i)))) {
+          throw new UnprocessableError('personIds must be an array of id strings, alone')
+        }
+        if (b.personIds.length === 1) throw new UnprocessableError('use personId to match one person')
+        if (b.personIds.length < 2 || b.personIds.length > 10) throw new UnprocessableError('a split names 2 to 10 members')
+        if (new Set(b.personIds).size !== b.personIds.length) throw new UnprocessableError('a split must not repeat a member')
+        return { kind: 'split', personIds: sortIds(b.personIds) }
+      }
       if (keys.length === 2 && typeof b.submissionId === 'string' && b.submissionId !== '' && typeof b.ignore === 'boolean') {
         return { kind: b.ignore ? 'reportIgnore' : 'reportClear', submissionId: b.submissionId }
       }
-      throw new UnprocessableError('a name hold takes { personId }, { ignore: true } or { submissionId, ignore }')
+      throw new UnprocessableError('a name hold takes { personId }, { personIds } (a member hold), { ignore: true } or { submissionId, ignore }')
     case 'date':
       if (only('accept', b.accept === true)) return { kind: 'accept' }
       if (only('ignore', b.ignore === true)) return { kind: 'ignore' }

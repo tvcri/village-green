@@ -3674,12 +3674,16 @@ paths:
                 items:
                   type: object
                   additionalProperties: false
-                  required: [role, nameKey, villageId, personId, ignore]
+                  required: [role, nameKey, villageId, personId, personIds, ignore]
                   properties:
                     role: { type: string }
                     nameKey: { type: string }
                     villageId: { $ref: '#/components/schemas/StringIntIdNullable' }
                     personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+                    personIds:
+                      type: array
+                      description: The members a split names, sorted; [personId] for a single match; [] for an ignore.
+                      items: { $ref: '#/components/schemas/StringIntId' }
                     ignore: { type: boolean }
         default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
       security: [ { oauth: [ vg:friends:sync:read ] } ]
@@ -3728,6 +3732,8 @@ paths:
       summary: Answer a hold
       description: >-
         A name hold takes { personId } (match the name to that person),
+        { personIds } (a member name hold only: the name stands for 2 to 10
+        members, each of whom must hold a member record),
         { ignore: true } (ignore the name, in every report from that village
         in that role), or { submissionId, ignore } (ignore one of the hold's
         reports, or with ignore false take that back; the name stays open). A
@@ -3748,6 +3754,7 @@ paths:
               additionalProperties: false
               properties:
                 personId: { $ref: '#/components/schemas/StringIntId' }
+                personIds: { type: array, items: { $ref: '#/components/schemas/StringIntId' } }
                 submissionId: { $ref: '#/components/schemas/FcvBigId' }
                 ignore: { type: boolean }
                 accept: { type: boolean }

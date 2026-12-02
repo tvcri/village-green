@@ -77,6 +77,22 @@ test('validateResolution: name hold', () => {
   assert.throws(() => validateResolution({ kind: 'name' }, null), unprocessable)
 })
 
+test('validateResolution: a member name hold takes several members', () => {
+  const m = { kind: 'name', role: 'member' }
+  assert.deepEqual(validateResolution(m, { personIds: ['486', '485'] }), { kind: 'split', personIds: ['485', '486'] })
+  assert.deepEqual(validateResolution(m, { personIds: ['100', '9'] }), { kind: 'split', personIds: ['9', '100'] })
+  assert.throws(() => validateResolution({ kind: 'name', role: 'volunteer' }, { personIds: ['1', '2'] }), unprocessable)
+  assert.throws(() => validateResolution(m, { personIds: ['1'] }), (e) => e.status === 422 && /use personId/.test(e.detail))
+  assert.throws(() => validateResolution(m, { personIds: [] }), unprocessable)
+  const eleven = Array.from({ length: 11 }, (_, i) => String(i + 1))
+  assert.throws(() => validateResolution(m, { personIds: eleven }), (e) => e.status === 422 && /2 to 10/.test(e.detail))
+  assert.equal(validateResolution(m, { personIds: eleven.slice(0, 10) }).personIds.length, 10)
+  assert.throws(() => validateResolution(m, { personIds: ['1', '1'] }), unprocessable)
+  assert.throws(() => validateResolution(m, { personIds: ['1', 2] }), unprocessable)
+  assert.throws(() => validateResolution(m, { personIds: '1,2' }), unprocessable)
+  assert.throws(() => validateResolution(m, { personIds: ['1', '2'], ignore: true }), unprocessable)
+})
+
 test('validateResolution: one report of a name hold', () => {
   assert.deepEqual(validateResolution({ kind: 'name' }, { submissionId: '6001', ignore: true }), { kind: 'reportIgnore', submissionId: '6001' })
   assert.deepEqual(validateResolution({ kind: 'name' }, { submissionId: '6001', ignore: false }), { kind: 'reportClear', submissionId: '6001' })

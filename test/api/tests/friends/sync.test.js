@@ -283,14 +283,14 @@ test('resolution on a name hold writes fcv_name_match and is returned by name-ma
   assert.equal(res.json.state, 'open')
   const find = async () => (await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json
     .find(m => m.nameKey === h.nameKey)
-  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: p1, ignore: false })
+  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: p1, personIds: [p1], ignore: false })
   // again: replaces the person
   const p2 = String(persons.innsmouthVolunteer.id)
   assert.equal((await resolve(open.holdId, { personId: p2 })).status, 200)
   assert.equal((await find()).personId, p2)
   // then ignore
   assert.equal((await resolve(open.holdId, { ignore: true })).status, 200)
-  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: null, ignore: true })
+  assert.deepEqual(await find(), { role: 'volunteer', nameKey: h.nameKey, villageId: h.villageId, personId: null, personIds: [], ignore: true })
 })
 
 test('a resolution is audited under the hold, naming the acting user', async () => {
@@ -422,6 +422,58 @@ test('a resolution must name a person who holds the hold\'s role', async () => {
   const mopen = await openOf(mh)
   assert.equal((await resolve(mopen.holdId, { personId: String(persons.quahogVolunteer.id) })).status, 422)
   assert.equal((await resolve(mopen.holdId, { personId: String(persons.quahogMember.id) })).status, 200)
+  await putHolds([])
+})
+
+test('a member name hold takes several members: stored, returned, replaced and cleared', async () => {
+  const mh = nameHold({ role: 'member' })
+  await putHolds([mh])
+  const open = await openOf(mh)
+  const a = String(persons.quahogMember.id)
+  const b = String(persons.innsmouthMember.id)
+  const c = String(persons.quahogDroppedMember.id) // Dropped still counts
+  const sorted = [a, b, c].sort((x, y) => Number(x) - Number(y))
+  const find = async () => (await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json.find(m => m.nameKey === mh.nameKey)
+  const res = await resolve(open.holdId, { personIds: [c, a, b] })
+  assert.equal(res.status, 200)
+  const m = await find()
+  assert.deepEqual(m.personIds, sorted) // read back as a parsed array, sorted
+  assert.equal(m.personId, sorted[0])
+  assert.equal(m.ignore, false)
+  // the audit names the list
+  const rows = await auditRows('fcvHold', open.holdId)
+  assert.deepEqual(rows[0].changes.diff.matchPersonIds, { old: null, new: sorted })
+  // re-answering with one person drops the stale list
+  assert.equal((await resolve(open.holdId, { personId: a })).status, 200)
+  assert.deepEqual((await find()).personIds, [a])
+  // a split, then an ignore, leaves no list
+  assert.equal((await resolve(open.holdId, { personIds: [a, b] })).status, 200)
+  assert.equal((await resolve(open.holdId, { ignore: true })).status, 200)
+  const ig = await find()
+  assert.deepEqual(ig.personIds, [])
+  assert.equal(ig.personId, null)
+  assert.equal(ig.ignore, true)
+  await putHolds([])
+})
+
+test('a split names only members; a volunteer hold takes none', async () => {
+  const mh = nameHold({ role: 'member' })
+  const vh = nameHold()
+  await putHolds([mh, vh])
+  const mopen = await openOf(mh)
+  const vopen = await openOf(vh)
+  const a = String(persons.quahogMember.id)
+  const v = String(persons.quahogVolunteer.id)
+  const res = await resolve(mopen.holdId, { personIds: [a, v] })
+  assert.equal(res.status, 422)
+  assert.match(JSON.stringify(res.json), new RegExp(`person ${v} is not a member`))
+  assert.equal((await resolve(mopen.holdId, { personIds: [a, '2000000000'] })).status, 422)
+  assert.equal((await resolve(mopen.holdId, { personIds: [a] })).status, 422)
+  assert.equal((await resolve(mopen.holdId, { personIds: [a, a] })).status, 422)
+  assert.equal((await auditRows('fcvHold', mopen.holdId)).length, 0)
+  const matches = (await vgCall('getFcvSyncNameMatches', {}, { token: jf })).json
+  assert.equal(matches.filter(m => m.nameKey === mh.nameKey).length, 0)
+  assert.equal((await resolve(vopen.holdId, { personIds: [a, String(persons.innsmouthMember.id)] })).status, 422)
   await putHolds([])
 })
 
