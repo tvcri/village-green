@@ -124,4 +124,35 @@ describe('FcvPersonSearch', () => {
     await rerender({ hold: hold('2', 'member', 'Jones') })
     await waitFor(() => expect(container.textContent).not.toContain('Visited together'))
   })
+
+  it('never puts the "Last, First" name in the Visited together line, even when the name lookup fails', async () => {
+    vi.mocked(getPersons).mockResolvedValue(people)
+    vi.mocked(getPerson).mockRejectedValue(new Error('offline'))
+    const { container, getAllByRole, getByRole } = render(FcvPersonSearch, {
+      props: { hold: hold('1', 'member', 'Smith') }, global: { plugins: [PrimeVue] },
+    })
+    await waitFor(() => expect(listed(container)).toHaveLength(2))
+    await fireEvent.click(getAllByRole('button', { name: /^Add / })[0])
+    await waitFor(() => expect(container.querySelector('.visited').textContent).toBe('Visited together: a member (name unavailable)'))
+    expect(getByRole('button', { name: 'Remove a member (name unavailable)' })).toBeTruthy()
+  })
+
+  it('at 10 members, says so and blocks anyone not on the list', async () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({
+      personId: String(i + 1), fullName: `Person, No${i + 1}`, memberStatus: 'Active', volunteerStatus: null,
+    }))
+    vi.mocked(getPersons).mockResolvedValue(many)
+    vi.mocked(getPerson).mockImplementation(async (id) => ({ personId: id, displayName: `No${id} Person` }))
+    const { container, getAllByRole, queryByText, emitted } = render(FcvPersonSearch, {
+      props: { hold: hold('1', 'member', 'Person') }, global: { plugins: [PrimeVue] },
+    })
+    await waitFor(() => expect(listed(container)).toHaveLength(11))
+    for (let i = 0; i < 10; i++) await fireEvent.click(getAllByRole('button', { name: /^Add / })[0])
+    await waitFor(() => expect(queryByText('A report can name at most 10 members.')).toBeTruthy())
+    const picks = container.querySelectorAll('.results .pick')
+    expect(picks[10]).toBeDisabled()
+    expect(getAllByRole('button', { name: /^Add / })[0]).toBeDisabled()
+    await fireEvent.click(picks[10])
+    expect(emitted().choose).toBeUndefined()
+  })
 })

@@ -157,8 +157,9 @@ test('a report split across two members lists one row per member', async (t) => 
   const split = mk('0001', { memberPersonIds: [b, a] })
   const heldSplit = mk('0002', { memberPersonIds: [a, b], held: 'name' })
   const legacy = mk('0003', { rawMemberName: 'Old Timer' })
-  t.after(() => withDb(c => c.query('DELETE FROM fcv_submission WHERE id IN (?, ?, ?)', [split.id, heldSplit.id, legacy.id])))
-  for (const row of [split, heldSplit, legacy]) {
+  const nicknamed = mk('0004', { rawMemberName: 'Bobbie Q', memberPersonIds: [a] })
+  t.after(() => withDb(c => c.query('DELETE FROM fcv_submission WHERE id IN (?, ?, ?, ?)', [split.id, heldSplit.id, legacy.id, nicknamed.id])))
+  for (const row of [split, heldSplit, legacy, nicknamed]) {
     const put = await vgCall('putFcvSyncSubmission', { submissionId: row.id }, { token: tokens.users.jotform, body: row })
     assert.equal(put.status, 200)
   }
@@ -176,6 +177,13 @@ test('a report split across two members lists one row per member', async (t) => 
 
   const byName = (await vgCall('getFriends', { memberName: 'Sargent' }, { token: tokens.users.staff })).json
   assert.deepEqual(mine(byName, split.id).map(r => r.member.personId), [b])
+
+  // The typed name still finds a report with one member; on a split report it
+  // would name everyone, so it matches no row there.
+  const byTyped = (await vgCall('getFriends', { memberName: 'Bobbie' }, { token: tokens.users.staff })).json
+  assert.deepEqual(mine(byTyped, nicknamed.id).map(r => r.member.personId), [a])
+  const bySplitText = (await vgCall('getFriends', { memberName: 'and Edith' }, { token: tokens.users.staff })).json
+  assert.equal(mine(bySplitText, split.id).length, 0)
 
   assert.equal(mine(all, heldSplit.id).length, 0, 'held split report is not listed')
 

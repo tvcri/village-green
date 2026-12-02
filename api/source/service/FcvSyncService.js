@@ -93,6 +93,8 @@ module.exports.putSubmission = async function (submissionId, body) {
   }
   // Read back after commit: a read inside the transaction would use another connection.
   const [[stored]] = await dbUtils.pool.query(`SELECT ${SUBMISSION_COLUMNS} FROM fcv_submission WHERE id = ? AND source = 'jotform'`, [submissionId])
+  // Gone already: a DELETE of the same report landed after this PUT committed.
+  if (!stored) throw new SmError.NotFoundError(`no report ${submissionId}`)
   return withMembers(stored)
 }
 

@@ -78,7 +78,11 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
     predicates.binds.push(`%${volunteerName}%`, `%${volunteerName}%`)
   }
   if (memberName) {
-    predicates.statements.push('(pm.fullName LIKE ? OR (fsm.memberPersonId IS NULL AND fcv.rawMemberName LIKE ?))')
+    // The typed name counts for a report with at most one member. A split
+    // report's typed text names everyone ("Peter and Edith"), so there it
+    // would match every member's row; those rows match on the person only.
+    predicates.statements.push(`(pm.fullName LIKE ? OR (fcv.rawMemberName LIKE ?
+      AND (SELECT COUNT(*) FROM fcv_submission_member x WHERE x.submissionId = fcv.id) <= 1))`)
     predicates.binds.push(`%${memberName}%`, `%${memberName}%`)
   }
 

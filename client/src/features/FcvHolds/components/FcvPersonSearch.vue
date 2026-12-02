@@ -64,7 +64,9 @@ onMounted(run)
 
 // Member holds only: a typed name can stand for several members who visited
 // together. The search row carries only fullName, so each added member's
-// displayName ("First Last") is fetched for the running-text line.
+// displayName ("First Last") is fetched for the running-text line. Until it
+// arrives, or if it can't be fetched, the line shows a placeholder rather than
+// the "Last, First" form, which never goes in a sentence.
 const several = computed(() => props.hold.role === 'member')
 const added = ref([])
 const isAdded = (p) => added.value.some(a => a.personId === p.personId)
@@ -77,15 +79,23 @@ async function toggle (p) {
   added.value = [...added.value, { ...p }]
   const found = await getPerson(p.personId).catch(() => null)
   const mine = added.value.find(a => a.personId === p.personId)
-  if (mine && found?.displayName) mine.displayName = found.displayName
+  if (!mine) return
+  if (found?.displayName) mine.displayName = found.displayName
+  else mine.nameFailed = true
 }
+const full = computed(() => added.value.length >= MAX_SEVERAL)
+// A person not on a full list can be neither added nor, mid-list, picked.
+const blocked = (p) => full.value && !isAdded(p)
+const sentenceName = (a) => a.displayName ?? (a.nameFailed ? 'a member (name unavailable)' : '…')
 // Once a list is being built, a click on a name adds or removes that person;
 // with nothing added it matches the one person at once.
 function pick (p) {
-  if (several.value && added.value.length) toggle(p)
+  if (several.value && added.value.length) {
+    if (!blocked(p)) toggle(p)
+  }
   else emit('choose', p)
 }
-const together = computed(() => added.value.map(a => a.displayName ?? a.fullName).join(', '))
+const together = computed(() => added.value.map(sentenceName).join(', '))
 watch(() => props.hold.holdId, () => { added.value = [] })
 
 const role = computed(() => roleLabel(props.hold.role))
@@ -99,13 +109,13 @@ const role = computed(() => roleLabel(props.hold.role))
     <p class="hint">Searches every village, Dropped {{ role }}s included. Only {{ role }}s are listed.</p>
     <ul class="results" :aria-busy="searching">
       <li v-for="p in results" :key="p.personId" class="row">
-        <button type="button" class="pick" :disabled="busy" @click="pick(p)">
+        <button type="button" class="pick" :disabled="busy || (several && added.length > 0 && blocked(p))" @click="pick(p)">
           <span class="name">{{ p.fullName }}</span>
           <span class="meta">{{ statusLine(p, hold.role) }}</span>
         </button>
         <button v-if="several" type="button" class="add" :class="{ on: isAdded(p) }"
-          :title="isAdded(p) ? `Take ${p.fullName} off the list` : `Add ${p.fullName} to the members who visited together`"
-          :disabled="busy || (!isAdded(p) && added.length >= MAX_SEVERAL)" @click="toggle(p)">
+          :title="isAdded(p) ? 'Take off the list' : 'Add to the members who visited together'"
+          :disabled="busy || blocked(p)" @click="toggle(p)">
           {{ isAdded(p) ? 'Added' : 'Add' }}<span class="sr-only"> {{ p.fullName }}</span>
         </button>
       </li>
@@ -117,8 +127,9 @@ const role = computed(() => roleLabel(props.hold.role))
       <p class="visited">Visited together: {{ together }}</p>
       <span class="removes">
         <button v-for="a in added" :key="a.personId" type="button" class="remove" :disabled="busy"
-          @click="toggle(a)">Remove {{ a.displayName ?? a.fullName }}</button>
+          @click="toggle(a)">Remove {{ sentenceName(a) }}</button>
       </span>
+      <p v-if="full" class="hint">A report can name at most {{ MAX_SEVERAL }} members.</p>
       <button v-if="added.length >= 2" type="button" class="go" :disabled="busy" @click="emit('chooseSeveral', added)">
         Match to these {{ added.length }} members
       </button>
