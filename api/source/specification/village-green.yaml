@@ -4488,6 +4488,7 @@ components:
       type: object
       required:
         - friendId
+        - submissionId
         - visitDate
         - timeSpentMinutes
         - contactType
@@ -4501,6 +4502,9 @@ components:
       properties:
         friendId:
           type: string
+          description: '"<submissionId>:<memberPersonId>", or "<submissionId>" for a report with no member row.'
+        submissionId:
+          $ref: '#/components/schemas/FcvBigId'
         visitDate:
           type: string
           format: date

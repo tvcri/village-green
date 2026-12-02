@@ -11,7 +11,7 @@ import { villages, persons, fcvSubmissions as fcv } from '../../setup/fixtures.j
 // see every village on a plain call. Seeded data: one FCV submission per
 // village (fcvV1 Quahog, fcvV2 Innsmouth, fcvV3 Miskatonic). full_v1 ->
 // Quahog, full_v2 -> Innsmouth, multi -> both.
-const idsOf = (rows) => rows.map(r => r.friendId)
+const idsOf = (rows) => rows.map(r => r.submissionId)
 const quahog = String(villages.quahog.id)
 const innsmouth = String(villages.innsmouth.id)
 
@@ -28,7 +28,7 @@ test('full_v1 sees only its Quahog FCV submission', async () => {
 
 test('FCV row joins volunteer + member names and echoes contactType', async () => {
   const { json } = await vgCall('getFriends', { villageId: [quahog] }, { token: tokens.users.full_v1 })
-  const row = json.find(r => r.friendId === String(fcv.fcvV1.id))
+  const row = json.find(r => r.submissionId === String(fcv.fcvV1.id))
   assert.ok(row, 'Quahog row present')
   assert.equal(row.volunteer.fullName, persons.quahogVolunteer.fullName)
   assert.equal(row.member.fullName, persons.quahogMember.fullName)
@@ -136,4 +136,51 @@ test('a held report is hidden from staff, village scope and every filter', async
     assert.ok(ids.includes(shown.id), `${label}: the unheld report is listed`)
     assert.ok(!ids.includes(held.id), `${label}: the held report is not`)
   }
+})
+
+// ---- one row per member served ----
+
+test('a report split across two members lists one row per member', async (t) => {
+  const stamp = String(Date.now())
+  const mk = (n, extra) => ({
+    id: `65${stamp.padStart(13, '0')}${n}`, submittedAt: '2026-10-02 09:15:30', jotformUpdatedAt: '2026-10-02 09:15:30',
+    villageId: quahog, villageName: 'Quahog',
+    volunteerFirst: 'Jane', volunteerLast: 'Doe', rawVolunteerName: 'Jane Doe', volunteerEmail: null,
+    volunteerPersonId: String(persons.quahogVolunteer.id), volunteerMatch: 'name-village',
+    memberFirst: null, memberLast: null, rawMemberName: 'Peter Griffin and Edith Sargent',
+    memberPersonId: null, memberMatch: 'name-village',
+    visitDate: '2026-09-29', timeSpentMinutes: 30, contactType: 'Phone',
+    activityTypes: ['Phone call'], activityOther: null, notes: 'Split test', reportingTag: '2026-10-02', held: null,
+    ...extra,
+  })
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  const split = mk('0001', { memberPersonIds: [b, a] })
+  const heldSplit = mk('0002', { memberPersonIds: [a, b], held: 'name' })
+  const legacy = mk('0003', { rawMemberName: 'Old Timer' })
+  t.after(() => withDb(c => c.query('DELETE FROM fcv_submission WHERE id IN (?, ?, ?)', [split.id, heldSplit.id, legacy.id])))
+  for (const row of [split, heldSplit, legacy]) {
+    const put = await vgCall('putFcvSyncSubmission', { submissionId: row.id }, { token: tokens.users.jotform, body: row })
+    assert.equal(put.status, 200)
+  }
+  const mine = (json, id) => json.filter(r => r.submissionId === id)
+
+  const all = (await vgCall('getFriends', {}, { token: tokens.users.staff })).json
+  const rows = mine(all, split.id)
+  assert.equal(rows.length, 2)
+  assert.deepEqual(rows.map(r => r.friendId), [`${split.id}:${a}`, `${split.id}:${b}`])
+  assert.deepEqual(rows.map(r => r.member.personId), [a, b])
+  assert.ok(rows.every(r => r.timeSpentMinutes === 30))
+
+  const byMember = (await vgCall('getFriends', { memberPersonId: a }, { token: tokens.users.staff })).json
+  assert.deepEqual(mine(byMember, split.id).map(r => r.member.personId), [a])
+
+  const byName = (await vgCall('getFriends', { memberName: 'Sargent' }, { token: tokens.users.staff })).json
+  assert.deepEqual(mine(byName, split.id).map(r => r.member.personId), [b])
+
+  assert.equal(mine(all, heldSplit.id).length, 0, 'held split report is not listed')
+
+  const old = mine(all, legacy.id)
+  assert.equal(old.length, 1)
+  assert.equal(old[0].friendId, legacy.id)
+  assert.deepEqual(old[0].member, { rawName: 'Old Timer' })
 })
