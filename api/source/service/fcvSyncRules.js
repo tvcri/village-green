@@ -4,11 +4,11 @@ const { UnprocessableError } = require('../utils/error')
 
 const HOLD_VALUES = [null, 'name', 'date', 'ignored', 'unreadable']
 const MATCH_VALUES = [null, 'remembered', 'email', 'name-village', 'name-elsewhere']
-const ID_COLUMNS = ['id', 'villageId', 'volunteerPersonId', 'memberPersonId']
+const ID_COLUMNS = ['id', 'villageId', 'volunteerPersonId']
 // fcv_submission columns the sync's PUT writes: all but decision, decidedAt, decidedUserId
 const WRITABLE = [
   'id', 'villageId', 'villageName', 'volunteerPersonId', 'rawVolunteerName',
-  'volunteerFirst', 'volunteerLast', 'volunteerEmail', 'memberPersonId',
+  'volunteerFirst', 'volunteerLast', 'volunteerEmail',
   'rawMemberName', 'memberFirst', 'memberLast', 'visitDate', 'timeSpentMinutes',
   'contactType', 'activityTypes', 'activityOther', 'notes', 'reportingTag',
   'submittedAt', 'jotformUpdatedAt', 'volunteerMatch', 'memberMatch', 'held'
@@ -35,6 +35,28 @@ function holdSubjectKey(hold) {
   }
 }
 
+// The members a report is about, sorted ascending by numeric id. The current
+// sync sends only memberPersonId; a split sends memberPersonIds, whose first
+// (lowest) id memberPersonId must match when both are present.
+function memberIdsOf(body) {
+  const { memberPersonId, memberPersonIds } = body
+  if (memberPersonId !== undefined && memberPersonId !== null && typeof memberPersonId !== 'string') {
+    throw new UnprocessableError('memberPersonId must be a string or null')
+  }
+  if (memberPersonIds === undefined || memberPersonIds === null) return memberPersonId ? [memberPersonId] : []
+  if (!Array.isArray(memberPersonIds) || !memberPersonIds.every(i => typeof i === 'string' && /^[0-9]{1,10}$/.test(i))) {
+    throw new UnprocessableError('memberPersonIds must be an array of id strings or null')
+  }
+  if (new Set(memberPersonIds).size !== memberPersonIds.length) {
+    throw new UnprocessableError('memberPersonIds must not repeat an id')
+  }
+  const sorted = [...memberPersonIds].sort((a, b) => Number(a) - Number(b))
+  if (memberPersonId && memberPersonId !== sorted[0]) {
+    throw new UnprocessableError('memberPersonId must be the first of memberPersonIds')
+  }
+  return sorted
+}
+
 function validateSubmission(body, id) {
   if (!isObject(body)) throw new UnprocessableError('body must be an object')
   if (body.id !== undefined && body.id !== null && String(body.id) !== String(id)) {
@@ -43,6 +65,7 @@ function validateSubmission(body, id) {
   const row = {}
   for (const col of WRITABLE) row[col] = body[col] === undefined ? null : body[col]
   row.id = id
+  row.memberPersonIds = memberIdsOf(body)
   for (const col of ID_COLUMNS) {
     if (row[col] !== null && typeof row[col] !== 'string') throw new UnprocessableError(`${col} must be a string or null`)
   }

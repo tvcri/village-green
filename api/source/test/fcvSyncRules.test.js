@@ -117,3 +117,23 @@ test('validateSubmission: timeSpentMinutes is 0 or more', () => {
   assert.throws(() => validateSubmission({ ...ok, timeSpentMinutes: -1 }, '1'), unprocessable)
   assert.throws(() => validateSubmission({ held: 'unreadable', timeSpentMinutes: -5 }, '1'), unprocessable)
 })
+
+test('validateSubmission: memberPersonIds sorted numerically; memberPersonId fallback; both null is []', () => {
+  assert.deepEqual(validateSubmission({ ...ok, memberPersonIds: ['486', '485'] }, '1').memberPersonIds, ['485', '486'])
+  assert.deepEqual(validateSubmission({ ...ok, memberPersonIds: ['1000', '999'] }, '1').memberPersonIds, ['999', '1000'])
+  assert.deepEqual(validateSubmission({ ...ok, memberPersonId: '485' }, '1').memberPersonIds, ['485'])
+  assert.deepEqual(validateSubmission({ ...ok, memberPersonId: null, memberPersonIds: null }, '1').memberPersonIds, [])
+  assert.deepEqual(validateSubmission(ok, '1').memberPersonIds, [])
+  assert.equal('memberPersonId' in validateSubmission({ ...ok, memberPersonId: '485' }, '1'), false)
+})
+
+test('validateSubmission: memberPersonId must be the first of memberPersonIds', () => {
+  assert.deepEqual(validateSubmission({ ...ok, memberPersonId: '485', memberPersonIds: ['486', '485'] }, '1').memberPersonIds, ['485', '486'])
+  assert.throws(() => validateSubmission({ ...ok, memberPersonId: '486', memberPersonIds: ['485', '486'] }, '1'), unprocessable)
+})
+
+test('validateSubmission: memberPersonIds rejects duplicates and non-strings', () => {
+  assert.throws(() => validateSubmission({ ...ok, memberPersonIds: ['485', '485'] }, '1'), unprocessable)
+  assert.throws(() => validateSubmission({ ...ok, memberPersonIds: [485] }, '1'), unprocessable)
+  assert.throws(() => validateSubmission({ ...ok, memberPersonIds: '485' }, '1'), unprocessable)
+})

@@ -4,6 +4,7 @@ import { vgCall } from '../../lib/ops.js'
 import { tokens } from '../../lib/context.js'
 import { users, persons, villages } from '../../setup/fixtures.js'
 import { auditRows } from '../audit/lib.js'
+import { withDb } from '../../lib/db.js'
 
 // /friends/sync/*: the JotForm sync's endpoints (reports, remembered names,
 // holds) and the staff resolution of a hold. Reads and the sync's writes are
@@ -47,8 +48,79 @@ test('put then get a submission round-trips every writable column', async () => 
   const put = await putSub(id, row)
   assert.equal(put.status, 200)
   const got = await subById(id)
-  assert.deepEqual(got, { ...row, decision: null })
+  assert.deepEqual(got, { ...row, memberPersonIds: [row.memberPersonId], decision: null })
   assert.deepEqual(put.json, got)
+})
+
+const memberIds = (id) => withDb(async c => (await c.query(
+  'SELECT CAST(memberPersonId AS CHAR) AS m FROM fcv_submission_member WHERE submissionId = ? ORDER BY memberPersonId', [id]))[0].map(r => r.m))
+
+test('put with memberPersonIds stores them sorted; memberPersonId is the first', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  const put = await putSub(id, { ...fullRow(id), memberPersonId: null, memberPersonIds: [b, a] })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.json.memberPersonIds, [a, b])
+  assert.equal(put.json.memberPersonId, a)
+  const got = await subById(id)
+  assert.deepEqual(got.memberPersonIds, [a, b])
+  assert.equal(got.memberPersonId, a)
+  assert.deepEqual(await memberIds(id), [a, b])
+})
+
+test('a re-put with only memberPersonId replaces the member rows', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  await putSub(id, { ...fullRow(id), memberPersonId: null, memberPersonIds: [a, b] })
+  const put = await putSub(id, { ...fullRow(id), memberPersonId: a })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.json.memberPersonIds, [a])
+  assert.deepEqual(await memberIds(id), [a])
+})
+
+test('a name hold with no member stores no member rows', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const put = await putSub(id, { ...fullRow(id), held: 'name', memberPersonId: null, memberMatch: null })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.json.memberPersonIds, [])
+  assert.equal(put.json.memberPersonId, null)
+  assert.deepEqual(await memberIds(id), [])
+})
+
+test('put naming a member that does not exist is 422 naming memberPersonIds', async (t) => {
+  const id = newId()
+  t.after(() => vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf }))
+  const res = await putSub(id, { ...fullRow(id), memberPersonId: null, memberPersonIds: [String(persons.quahogMember.id), '999999'] })
+  assert.equal(res.status, 422)
+  assert.match(JSON.stringify(res.json), /memberPersonIds/)
+  assert.equal(await subById(id), undefined)
+})
+
+test('put with memberPersonId not first of memberPersonIds is 422', async () => {
+  const id = newId()
+  const a = String(persons.quahogMember.id); const b = String(persons.innsmouthMember.id)
+  assert.equal((await putSub(id, { ...fullRow(id), memberPersonId: b, memberPersonIds: [a, b] })).status, 422)
+})
+
+test('a sheet-sourced report is invisible to the sync', async (t) => {
+  const id = newId()
+  t.after(() => withDb(c => c.query('DELETE FROM fcv_submission WHERE id = ?', [id])))
+  await withDb(c => c.query(
+    `INSERT INTO fcv_submission (id, source, visitDate, timeSpentMinutes, contactType, submittedAt)
+     VALUES (?, 'sheet', '2026-09-30', 10, 'Phone', '2099-06-06 06:06:06')`, [id]))
+  assert.equal(await subById(id), undefined)
+  const state = (await vgCall('getFcvSyncState', {}, { token: jf })).json
+  assert.notEqual(state.cursor, '2099-06-06 06:06:06')
+  const subs = (await getSubs()).json
+  assert.equal(state.count, subs.length)
+  const put = await putSub(id, fullRow(id))
+  assert.equal(put.status, 422)
+  assert.match(JSON.stringify(put.json), /not a JotForm report/)
+  assert.equal((await vgCall('deleteFcvSyncSubmission', { submissionId: id }, { token: jf })).status, 404)
+  assert.equal((await withDb(async c => (await c.query('SELECT COUNT(*) n FROM fcv_submission WHERE id = ?', [id]))[0][0].n)), 1)
 })
 
 test('put ignores decision in the body', async () => {

@@ -4040,6 +4040,13 @@ components:
         memberLast: { type: string, maxLength: 100, nullable: true }
         rawMemberName: { type: string, maxLength: 200, nullable: true }
         memberPersonId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        memberPersonIds:
+          description: The members the report is about, ascending by id. Optional in a PUT, where memberPersonId alone means one member; when both are sent, memberPersonId must be the first.
+          type: array
+          nullable: true
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/StringIntId' }
         memberMatch: { type: string, maxLength: 16, nullable: true }
         visitDate: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$', nullable: true }
         timeSpentMinutes: { type: integer, minimum: 0, nullable: true }
@@ -4056,7 +4063,7 @@ components:
         - type: object
           required: [id, submittedAt, jotformUpdatedAt, villageId, villageName, volunteerFirst, volunteerLast,
             rawVolunteerName, volunteerEmail, volunteerPersonId, volunteerMatch, memberFirst, memberLast,
-            rawMemberName, memberPersonId, memberMatch, visitDate, timeSpentMinutes, contactType, activityTypes,
+            rawMemberName, memberPersonId, memberPersonIds, memberMatch, visitDate, timeSpentMinutes, contactType, activityTypes,
             activityOther, notes, reportingTag, held, decision]
     FcvSyncHoldPut:
       type: object

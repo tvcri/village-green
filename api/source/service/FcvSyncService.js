@@ -21,31 +21,40 @@ const idStr = (col) => `CAST(${col} AS CHAR)`
 const SUBMISSION_COLUMNS = `${idStr('id')} AS id, ${ts('submittedAt')} AS submittedAt,
   ${ts('jotformUpdatedAt')} AS jotformUpdatedAt, ${idStr('villageId')} AS villageId, villageName,
   volunteerFirst, volunteerLast, rawVolunteerName, volunteerEmail, ${idStr('volunteerPersonId')} AS volunteerPersonId,
-  volunteerMatch, memberFirst, memberLast, rawMemberName, ${idStr('memberPersonId')} AS memberPersonId, memberMatch,
+  volunteerMatch, memberFirst, memberLast, rawMemberName, memberMatch,
+  COALESCE((SELECT JSON_ARRAYAGG(CAST(fsm.memberPersonId AS CHAR)) FROM fcv_submission_member fsm WHERE fsm.submissionId = fcv_submission.id), JSON_ARRAY()) AS memberPersonIds,
   DATE_FORMAT(visitDate, '%Y-%m-%d') AS visitDate, timeSpentMinutes, contactType, activityTypes, activityOther, notes,
   DATE_FORMAT(reportingTag, '%Y-%m-%d') AS reportingTag, held, decision`
 
+// memberPersonIds sorted ascending by numeric id (JSON_ARRAYAGG has no order
+// guarantee); memberPersonId is the first, or null.
+const withMembers = (row) => {
+  const memberPersonIds = [...row.memberPersonIds].sort((a, b) => Number(a) - Number(b))
+  return { ...row, memberPersonIds, memberPersonId: memberPersonIds[0] ?? null }
+}
+
+// The sync sees only its own (JotForm) reports; sheet-sourced rows are staff's.
 module.exports.getState = async function () {
   const [[row]] = await dbUtils.pool.query(
     `SELECT DATE_FORMAT(MAX(GREATEST(submittedAt, COALESCE(jotformUpdatedAt, submittedAt))), '${TS}') AS \`cursor\`,
             COUNT(*) AS count
-     FROM fcv_submission`)
+     FROM fcv_submission WHERE source = 'jotform'`)
   return { cursor: row.cursor, count: Number(row.count) }
 }
 
 module.exports.getSubmissions = async function () {
-  const [rows] = await dbUtils.pool.query(`SELECT ${SUBMISSION_COLUMNS} FROM fcv_submission ORDER BY id`)
-  return rows
+  const [rows] = await dbUtils.pool.query(`SELECT ${SUBMISSION_COLUMNS} FROM fcv_submission WHERE source = 'jotform' ORDER BY id`)
+  return rows.map(withMembers)
 }
 
 const SUBMISSION_WRITE = [
   'villageId', 'villageName', 'volunteerPersonId', 'rawVolunteerName', 'volunteerFirst', 'volunteerLast',
-  'volunteerEmail', 'memberPersonId', 'rawMemberName', 'memberFirst', 'memberLast', 'visitDate', 'timeSpentMinutes',
+  'volunteerEmail', 'rawMemberName', 'memberFirst', 'memberLast', 'visitDate', 'timeSpentMinutes',
   'contactType', 'activityTypes', 'activityOther', 'notes', 'reportingTag', 'submittedAt', 'jotformUpdatedAt',
   'volunteerMatch', 'memberMatch', 'held'
 ]
 
-const FK_COLUMNS = { fk_fcv_volunteer: 'volunteerPersonId', fk_fcv_member: 'memberPersonId', fk_fcv_village: 'villageId' }
+const FK_COLUMNS = { fk_fcv_volunteer: 'volunteerPersonId', fk_fcv_sm_member: 'memberPersonIds', fk_fcv_village: 'villageId' }
 
 // Upserts the sync's columns only: decision* are never in the statement.
 module.exports.putSubmission = async function (submissionId, body) {
@@ -54,10 +63,24 @@ module.exports.putSubmission = async function (submissionId, body) {
   const values = SUBMISSION_WRITE.map(c => c === 'activityTypes' && row[c] !== null ? JSON.stringify(row[c]) : row[c])
   const placeholders = SUBMISSION_WRITE.map(c => c === 'activityTypes' ? 'CAST(? AS JSON)' : '?')
   try {
-    await dbUtils.pool.query(
-      `INSERT INTO fcv_submission (id, ${SUBMISSION_WRITE.join(', ')}) VALUES (?, ${placeholders.join(', ')})
-       ON DUPLICATE KEY UPDATE ${SUBMISSION_WRITE.map(c => `${c} = VALUES(${c})`).join(', ')}`,
-      [submissionId, ...values])
+    await dbUtils.retryOnDeadlock2({
+      transactionFn: async (connection) => {
+        const [[existing]] = await connection.query('SELECT source FROM fcv_submission WHERE id = ? FOR UPDATE', [submissionId])
+        if (existing && existing.source !== 'jotform') {
+          throw new SmError.UnprocessableError(`report ${submissionId} is not a JotForm report`)
+        }
+        await connection.query(
+          `INSERT INTO fcv_submission (id, ${SUBMISSION_WRITE.join(', ')}) VALUES (?, ${placeholders.join(', ')})
+           ON DUPLICATE KEY UPDATE ${SUBMISSION_WRITE.map(c => `${c} = VALUES(${c})`).join(', ')}`,
+          [submissionId, ...values])
+        await connection.query('DELETE FROM fcv_submission_member WHERE submissionId = ?', [submissionId])
+        for (const personId of row.memberPersonIds) {
+          await connection.query(
+            'INSERT INTO fcv_submission_member (submissionId, memberPersonId) VALUES (?, ?)', [submissionId, personId])
+        }
+      },
+      statusObj: undefined
+    })
   }
   catch (err) {
     // A person or village deleted since staff matched it: name the column
@@ -68,12 +91,13 @@ module.exports.putSubmission = async function (submissionId, body) {
     }
     throw err
   }
-  const [[stored]] = await dbUtils.pool.query(`SELECT ${SUBMISSION_COLUMNS} FROM fcv_submission WHERE id = ?`, [submissionId])
-  return stored
+  // Read back after commit: a read inside the transaction would use another connection.
+  const [[stored]] = await dbUtils.pool.query(`SELECT ${SUBMISSION_COLUMNS} FROM fcv_submission WHERE id = ? AND source = 'jotform'`, [submissionId])
+  return withMembers(stored)
 }
 
 module.exports.deleteSubmission = async function (submissionId) {
-  const [res] = await dbUtils.pool.query('DELETE FROM fcv_submission WHERE id = ?', [submissionId])
+  const [res] = await dbUtils.pool.query('DELETE FROM fcv_submission WHERE id = ? AND source = \'jotform\'', [submissionId])
   if (!res.affectedRows) throw new SmError.NotFoundError(`no report ${submissionId}`)
 }
 
