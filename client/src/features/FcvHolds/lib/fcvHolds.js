@@ -17,7 +17,12 @@ export function answerFor (hold, matchesByKey, reportsById) {
   if (hold.kind === 'name') {
     const m = matchesByKey.get(matchKey(hold.role, hold.villageId, hold.nameKey))
     if (!m) return null
-    return m.ignore ? { kind: 'ignore' } : { kind: 'match', personId: String(m.personId) }
+    if (m.ignore) return { kind: 'ignore' }
+    // A name that stands for several members (a couple visited together).
+    if (Array.isArray(m.personIds) && m.personIds.length >= 2) {
+      return { kind: 'split', personIds: m.personIds.map(String) }
+    }
+    return { kind: 'match', personId: String(m.personId) }
   }
   if (hold.kind === 'date') {
     const d = reportsById.get(String(hold.submissionId))?.decision
@@ -152,4 +157,10 @@ export function searchTextOf (hold, reports, villageName) {
   return [hold.rawName, hold.detail?.email, villageName,
     ...(reports ?? []).flatMap(r => [r.rawVolunteerName, r.rawMemberName, r.volunteerEmail])]
     .filter(v => typeof v === 'string').join(' ').toLowerCase()
+}
+
+// "A", "A and B", "A, B and C".
+export function joinNames (names) {
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }

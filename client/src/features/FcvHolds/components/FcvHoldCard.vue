@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import FcvPersonSearch from './FcvPersonSearch.vue'
-import { allReportsIgnored, dateProblem, formatDate, reportTally, roleLabel } from '../lib/fcvHolds.js'
+import { allReportsIgnored, dateProblem, formatDate, joinNames, reportTally, roleLabel } from '../lib/fcvHolds.js'
 
 // One hold, its reports, and everything needed to answer it.
 // `act(action, payload)` posts the answer and rejects
@@ -12,6 +12,7 @@ const props = defineProps({
   reports: { type: Array, default: null }, // null: the sync didn't say which
   answer: { type: Object, default: null },
   answerName: { type: String, default: null },
+  answerNames: { type: Array, default: null }, // a split: a name (or null) per member
   villageName: { type: String, default: null },
   canResolve: { type: Boolean, default: false },
   act: { type: Function, required: true },
@@ -54,6 +55,7 @@ const answerText = computed(() => {
   if (!a) return ''
   switch (a.kind) {
     case 'match': return `Matched to ${props.answerName ?? `person ${a.personId}`}`
+    case 'split': return `Matched to ${joinNames(a.personIds.map((id, i) => props.answerNames?.[i] ?? `person ${id}`))}`
     case 'ignore': return isName.value ? 'Name ignored' : 'Report ignored'
     case 'accept': return 'Date accepted'
     default: return ''
@@ -184,7 +186,8 @@ async function run (action, payload) {
     </div>
 
     <template v-if="canAnswer && hold.kind !== 'unreadable'">
-      <FcvPersonSearch v-if="isName" :hold="hold" :busy="busy" @choose="(p) => run('match', p)" />
+      <FcvPersonSearch v-if="isName" :hold="hold" :busy="busy" @choose="(p) => run('match', p)"
+        @choose-several="(ps) => run('split', ps)" />
       <div class="bar">
         <Button v-if="hold.kind === 'date'" label="Accept the date" size="small" :disabled="busy" @click="run('accept')" />
         <Button :label="ignoreLabel" size="small" severity="secondary" outlined :disabled="busy"

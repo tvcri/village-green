@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, waitFor } from '@testing-library/vue'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue'
 import '@testing-library/jest-dom/vitest'
 import PrimeVue from 'primevue/config'
 import FcvPersonSearch from '../components/FcvPersonSearch.vue'
-import { getPersons } from '../../PersonList/api/personApi.js'
+import { getPerson, getPersons } from '../../PersonList/api/personApi.js'
 
-vi.mock('../../PersonList/api/personApi.js', () => ({ getPersons: vi.fn() }))
+vi.mock('../../PersonList/api/personApi.js', () => ({ getPersons: vi.fn(), getPerson: vi.fn() }))
 
 const hold = (holdId, role, rawName) => ({
   holdId, kind: 'name', role, nameKey: rawName.toLowerCase(), villageId: null, rawName,
@@ -14,8 +14,9 @@ const hold = (holdId, role, rawName) => ({
 })
 const people = [
   { personId: '1', fullName: 'Smith, Mary', memberStatus: 'Active', volunteerStatus: null },
-  { personId: '2', fullName: 'Smith, Jane', memberStatus: null, volunteerStatus: 'Active' },
+  { personId: '2', fullName: 'Smith, Jane', memberStatus: 'Active', volunteerStatus: 'Active' },
 ]
+const display = { 1: 'Mary Smith', 2: 'Jane Smith' }
 const listed = (container) => [...container.querySelectorAll('.results .name')].map(e => e.textContent)
 
 afterEach(() => cleanup())
@@ -26,10 +27,49 @@ describe('FcvPersonSearch', () => {
     const { container, rerender } = render(FcvPersonSearch, {
       props: { hold: hold('1', 'member', 'Mary Smith') }, global: { plugins: [PrimeVue] },
     })
-    await waitFor(() => expect(listed(container)).toEqual(['Smith, Mary']))
+    await waitFor(() => expect(listed(container)).toEqual(['Smith, Mary', 'Smith, Jane']))
     const calls = vi.mocked(getPersons).mock.calls.length
     await rerender({ hold: hold('2', 'volunteer', 'Jane Smith') })
     await waitFor(() => expect(listed(container)).toEqual(['Smith, Jane']))
     expect(vi.mocked(getPersons).mock.calls.length).toBeGreaterThan(calls)
+  })
+
+  it('on a member hold, adds two results and emits both', async () => {
+    vi.mocked(getPersons).mockResolvedValue(people)
+    vi.mocked(getPerson).mockImplementation(async (id) => ({ personId: id, displayName: display[id] }))
+    const { container, getByRole, getAllByRole, queryByRole, emitted } = render(FcvPersonSearch, {
+      props: { hold: hold('1', 'member', 'Smith') }, global: { plugins: [PrimeVue] },
+    })
+    await waitFor(() => expect(listed(container)).toHaveLength(2))
+    expect(queryByRole('button', { name: /Match to these/ })).toBeNull()
+    const adds = getAllByRole('button', { name: 'Add' })
+    await fireEvent.click(adds[0])
+    await waitFor(() => expect(container.textContent).toContain('Visited together: Mary Smith'))
+    expect(getByRole('button', { name: 'Match to these 1 members' }).disabled).toBe(true)
+    await fireEvent.click(getAllByRole('button', { name: 'Add' })[0])
+    await waitFor(() => expect(container.textContent).toContain('Visited together: Mary Smith, Jane Smith'))
+    await fireEvent.click(getByRole('button', { name: 'Match to these 2 members' }))
+    expect(emitted().chooseSeveral[0][0].map(p => p.personId)).toEqual(['1', '2'])
+    expect(emitted().choose).toBeUndefined()
+  })
+
+  it('on a member hold, one click on a name still matches one person', async () => {
+    vi.mocked(getPersons).mockResolvedValue(people)
+    const { container, emitted } = render(FcvPersonSearch, {
+      props: { hold: hold('1', 'member', 'Smith') }, global: { plugins: [PrimeVue] },
+    })
+    await waitFor(() => expect(listed(container)).toHaveLength(2))
+    await fireEvent.click(container.querySelector('.results .name'))
+    expect(emitted().choose[0][0].personId).toBe('1')
+  })
+
+  it('on a volunteer hold, offers no Add', async () => {
+    vi.mocked(getPersons).mockResolvedValue(people)
+    const { container, queryByRole } = render(FcvPersonSearch, {
+      props: { hold: hold('1', 'volunteer', 'Smith') }, global: { plugins: [PrimeVue] },
+    })
+    await waitFor(() => expect(listed(container)).toHaveLength(1))
+    expect(queryByRole('button', { name: 'Add' })).toBeNull()
+    expect(container.textContent).not.toContain('Visited together')
   })
 })
