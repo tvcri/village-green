@@ -79,6 +79,12 @@ async function toggle (p) {
   const mine = added.value.find(a => a.personId === p.personId)
   if (mine && found?.displayName) mine.displayName = found.displayName
 }
+// Once a list is being built, a click on a name adds or removes that person;
+// with nothing added it matches the one person at once.
+function pick (p) {
+  if (several.value && added.value.length) toggle(p)
+  else emit('choose', p)
+}
 const together = computed(() => added.value.map(a => a.displayName ?? a.fullName).join(', '))
 watch(() => props.hold.holdId, () => { added.value = [] })
 
@@ -93,14 +99,14 @@ const role = computed(() => roleLabel(props.hold.role))
     <p class="hint">Searches every village, Dropped {{ role }}s included. Only {{ role }}s are listed.</p>
     <ul class="results" :aria-busy="searching">
       <li v-for="p in results" :key="p.personId" class="row">
-        <button type="button" class="pick" :disabled="busy" @click="emit('choose', p)">
+        <button type="button" class="pick" :disabled="busy" @click="pick(p)">
           <span class="name">{{ p.fullName }}</span>
           <span class="meta">{{ statusLine(p, hold.role) }}</span>
         </button>
         <button v-if="several" type="button" class="add" :class="{ on: isAdded(p) }"
           :title="isAdded(p) ? `Take ${p.fullName} off the list` : `Add ${p.fullName} to the members who visited together`"
           :disabled="busy || (!isAdded(p) && added.length >= MAX_SEVERAL)" @click="toggle(p)">
-          {{ isAdded(p) ? 'Added' : 'Add' }}
+          {{ isAdded(p) ? 'Added' : 'Add' }}<span class="sr-only"> {{ p.fullName }}</span>
         </button>
       </li>
       <li v-if="searched && !searching && !results.length" class="none">
@@ -113,7 +119,7 @@ const role = computed(() => roleLabel(props.hold.role))
         <button v-for="a in added" :key="a.personId" type="button" class="remove" :disabled="busy"
           @click="toggle(a)">Remove {{ a.displayName ?? a.fullName }}</button>
       </span>
-      <button type="button" class="go" :disabled="busy || added.length < 2" @click="emit('chooseSeveral', added)">
+      <button v-if="added.length >= 2" type="button" class="go" :disabled="busy" @click="emit('chooseSeveral', added)">
         Match to these {{ added.length }} members
       </button>
     </div>
@@ -149,6 +155,7 @@ const role = computed(() => roleLabel(props.hold.role))
 .visited { margin: 0; font-size: 0.9rem; }
 .removes { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .remove { font: inherit; font-size: 0.8rem; cursor: pointer; background: none; border: 1px solid var(--p-content-border-color); border-radius: 6px; padding: 0.15rem 0.5rem; color: var(--p-text-muted-color); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .go {
   font: inherit; cursor: pointer; border-radius: 6px; padding: 0.4rem 0.75rem;
   background: var(--p-primary-color); color: var(--p-primary-contrast-color); border: 1px solid var(--p-primary-color);

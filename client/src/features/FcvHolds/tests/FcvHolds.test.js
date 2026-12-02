@@ -88,7 +88,7 @@ describe('FcvHolds answers', () => {
     vi.mocked(getPersons).mockResolvedValue([{ personId: '42', fullName: 'Currie, Robert, Jr.', memberStatus: 'Active' }])
     vi.mocked(getPerson).mockResolvedValue({ personId: '42', fullName: 'Currie, Robert, Jr.', displayName: 'Robert Currie Jr.' })
     const { findByRole } = render(FcvHolds, { global: { plugins: [PrimeVue] } })
-    await fireEvent.click(await findByRole('button', { name: /Currie, Robert, Jr\./ }))
+    await fireEvent.click(await findByRole('button', { name: /^Currie, Robert, Jr\./ }))
     await waitFor(() => expect(toastAdd).toHaveBeenCalled())
     expect(toastAdd.mock.calls.at(-1)[0].detail).toMatch(/will match Robert Currie Jr\./)
     expect(getPerson).toHaveBeenCalledWith('42')
