@@ -98,6 +98,71 @@ module.exports.putSubmission = async function (submissionId, body) {
   return withMembers(stored)
 }
 
+// ---- the one-off import of reports kept before JotForm (card 529) ----
+
+// Inserts the whole batch in one transaction as source 'sheet', or nothing.
+// Ids are the caller's (at most 12 digits, far below JotForm's 19-digit ids),
+// so a second run of the same batch fails on its first id instead of loading
+// every visit again. The sync never reads, changes or deletes these rows.
+// Like the sync's own writes, the rows are not audited one by one.
+module.exports.importSubmissions = async function (reports) {
+  const ids = reports.map(r => r.id)
+  const repeated = ids.find((id, i) => ids.indexOf(id) !== i)
+  if (repeated) throw new SmError.UnprocessableError(`report ${repeated} is in the batch twice`)
+  for (const r of reports) {
+    if (new Set(r.memberPersonIds).size !== r.memberPersonIds.length) {
+      throw new SmError.UnprocessableError(`report ${r.id}: memberPersonIds repeats an id`)
+    }
+  }
+  const volunteerIds = [...new Set(reports.map(r => r.volunteerPersonId))]
+  const memberIds = [...new Set(reports.flatMap(r => r.memberPersonIds))]
+  // Base tables, not the active_* views: a visit before a person was dropped
+  // still happened.
+  const [vols] = await dbUtils.pool.query('SELECT CAST(personId AS CHAR) AS id FROM volunteer WHERE personId IN (?)', [volunteerIds])
+  const [mems] = await dbUtils.pool.query('SELECT CAST(personId AS CHAR) AS id FROM member WHERE personId IN (?)', [memberIds])
+  const isVol = new Set(vols.map(v => v.id))
+  const isMem = new Set(mems.map(m => m.id))
+  for (const r of reports) {
+    if (!isVol.has(r.volunteerPersonId)) {
+      throw new SmError.UnprocessableError(`report ${r.id}: person ${r.volunteerPersonId} is not a volunteer`)
+    }
+    const notMember = r.memberPersonIds.find(id => !isMem.has(id))
+    if (notMember) throw new SmError.UnprocessableError(`report ${r.id}: person ${notMember} is not a member`)
+  }
+  const cols = ['villageId', 'villageName', 'volunteerPersonId', 'rawVolunteerName', 'rawMemberName', 'visitDate',
+    'timeSpentMinutes', 'contactType', 'activityTypes', 'activityOther', 'notes', 'submittedAt']
+  let current = null
+  try {
+    await dbUtils.retryOnDeadlock2({
+      transactionFn: async (connection) => {
+        const [taken] = await connection.query('SELECT CAST(id AS CHAR) AS id FROM fcv_submission WHERE id IN (?) FOR UPDATE', [ids])
+        if (taken.length) throw new SmError.UnprocessableError(`report ${taken[0].id} already exists; nothing was imported`)
+        for (const r of reports) {
+          current = r.id
+          await connection.query(
+            `INSERT INTO fcv_submission (id, source, ${cols.join(', ')})
+             VALUES (?, 'sheet', ${cols.map(c => c === 'activityTypes' ? 'CAST(? AS JSON)' : '?').join(', ')})`,
+            [r.id, ...cols.map(c => c === 'activityTypes'
+              ? (r.activityTypes ? JSON.stringify(r.activityTypes) : null)
+              : (r[c] ?? null))])
+          for (const personId of r.memberPersonIds) {
+            await connection.query('INSERT INTO fcv_submission_member (submissionId, memberPersonId) VALUES (?, ?)', [r.id, personId])
+          }
+        }
+      },
+      statusObj: undefined
+    })
+  }
+  catch (err) {
+    if (err.code === 'ER_NO_REFERENCED_ROW_2') {
+      const column = Object.entries(FK_COLUMNS).find(([fk]) => String(err.sqlMessage ?? err.message).includes(fk))?.[1]
+      throw new SmError.UnprocessableError(`report ${current}: ${column ?? 'a referenced record'} does not exist in Village Green; nothing was imported`)
+    }
+    throw err
+  }
+  return { imported: ids.length, ids }
+}
+
 module.exports.deleteSubmission = async function (submissionId) {
   const [res] = await dbUtils.pool.query('DELETE FROM fcv_submission WHERE id = ? AND source = \'jotform\'', [submissionId])
   if (!res.affectedRows) throw new SmError.NotFoundError(`no report ${submissionId}`)

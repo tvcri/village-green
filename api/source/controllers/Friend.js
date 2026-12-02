@@ -2,6 +2,7 @@
 
 const SmError = require('../utils/error')
 const FriendService = require('../service/FriendService')
+const FcvSyncService = require('../service/FcvSyncService')
 const { hasPermission } = require('../utils/authz')
 
 module.exports.getFriends = async function getFriends (req, res, next) {
@@ -34,6 +35,17 @@ module.exports.getFriends = async function getFriends (req, res, next) {
       memberName
     })
     res.json(response)
+  }
+  catch (err) {
+    next(err)
+  }
+}
+
+// The one-off import of the reports kept in a spreadsheet before JotForm.
+module.exports.importFriends = async function importFriends (req, res, next) {
+  try {
+    if (!hasPermission(req.userObject, 'fcv_submission:import')) throw new SmError.PrivilegeError()
+    res.json(await FcvSyncService.importSubmissions(req.body.reports))
   }
   catch (err) {
     next(err)
