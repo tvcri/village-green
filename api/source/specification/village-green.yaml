@@ -7067,10 +7067,17 @@ components:
                 $ref: '#/components/schemas/MetricsStatusCounts'
         byMember:
           type: array
+          description: >-
+            The village's own members (person.villageId), each with all their
+            Completed requests in range, whichever village the request belongs to.
           items:
             $ref: '#/components/schemas/VillageMetricsPersonCount'
         byVolunteer:
           type: array
+          description: >-
+            The village's own volunteers (person.villageId), each with all their
+            Completed requests in range, including those driven for members of
+            other villages.
           items:
             $ref: '#/components/schemas/VillageMetricsPersonCount'
     VillageMetricsPersonCount:
