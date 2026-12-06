@@ -13,6 +13,15 @@ const props = defineProps({
   csvFilename: { type: String, default: '' },
   // 'pie' | 'bar' — bar renders horizontally (indexAxis: 'y').
   chartType: { type: String, default: 'pie' },
+  // Overlapping categories (e.g. activities, where one report lists several)
+  // do not sum to a meaningful total; the caller supplies it. Null = row sum.
+  total: { type: Number, default: null },
+  // Renders Value cells, the Total and the tooltip value. A row's own
+  // `display` wins over it.
+  formatValue: { type: Function, default: String },
+  pctHeader: { type: String, default: 'Pct' },
+  // Caption under the table.
+  note: { type: String, default: '' },
 })
 
 defineOptions({ name: 'MetricsChartCard' })
@@ -113,10 +122,16 @@ const chartData = computed(() => ({
 
 // Shared by both modes. `parsed` is a number for a pie but an object for a
 // bar, so the value is extracted by the caller.
+// A row's own pct wins: overlapping categories do not partition, so dividing
+// by the dataset sum would give the wrong share.
 function tooltipLabel (context, value) {
-  const total = context.dataset.data.reduce((sum, v) => sum + v, 0)
-  const pct = total > 0 ? Math.round((value / total) * 100) : 0
-  return `${context.label}: ${value} (${pct}%)`
+  const row = props.rows.find(r => r.label === context.label)
+  let pct = row?.pct
+  if (pct == null) {
+    const total = context.dataset.data.reduce((sum, v) => sum + v, 0)
+    pct = total > 0 ? value / total : 0
+  }
+  return `${context.label}: ${row?.display ?? props.formatValue(value)} (${Math.round(pct * 100)}%)`
 }
 
 // Chart.js has no theme awareness: its default grid is a fixed near-black at
@@ -216,7 +231,9 @@ function formatPct (pct) {
 // metricsPdf.js). Rows are what's displayed — Services merges its tail into
 // "Other" and the legs toggle adjusts values, so summing rows keeps the
 // on-screen total consistent with the rows above it.
-const totalValue = computed(() => props.rows.reduce((sum, r) => sum + r.value, 0))
+const totalValue = computed(() => props.formatValue(
+  props.total ?? props.rows.reduce((sum, r) => sum + r.value, 0),
+))
 
 function onDownloadCsv () {
   downloadCsv(toCsv(chartCsvRows(props.rows), CHART_COLUMNS), props.csvFilename)
@@ -245,14 +262,14 @@ function onDownloadCsv () {
             <th class="swatch-col" />
             <th>Label</th>
             <th>Value</th>
-            <th>Pct</th>
+            <th>{{ pctHeader }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.label">
             <td class="swatch-col"><span class="swatch" :style="{ backgroundColor: row.color }" /></td>
             <td>{{ row.label }}</td>
-            <td>{{ row.value }}</td>
+            <td>{{ row.display ?? formatValue(row.value) }}</td>
             <td>{{ formatPct(row.pct) }}</td>
           </tr>
         </tbody>
@@ -265,6 +282,7 @@ function onDownloadCsv () {
           </tr>
         </tfoot>
       </table>
+      <p v-if="note" class="legend-note">{{ note }}</p>
     </div>
   </div>
 </template>
@@ -403,6 +421,12 @@ function onDownloadCsv () {
   border-bottom: none;
   font-weight: 600;
   padding: 0.35rem 0.5rem;
+}
+
+.legend-note {
+  margin: 0.5rem 0 0;
+  color: var(--color-text-muted, #6b7280);
+  font-size: 0.85rem;
 }
 
 .swatch-col {
