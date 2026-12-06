@@ -56,11 +56,6 @@ async function metrics (villageId, token = tokens.users.multi) {
   assert.equal(status, 200)
   return json
 }
-const person = (p, village) => ({
-  personId: String(p.id), fullName: p.fullName,
-  villageId: String(village.id), villageName: village.name,
-})
-
 test('Quahog totals count reports involving Quahog people, time once', async () => {
   // r1 + r2 involve Quahog; r3 does not; r4 held; r5 out of range
   const { friends } = await metrics(quahog)
@@ -106,7 +101,6 @@ test('byVolunteer lists only the village\'s own volunteers, with all their repor
   // innsmouthVolunteer is absent from Quahog even though r2 involves Quahog
   assert.deepEqual(q.friends.byVolunteer, [{
     personId: Q_VOLUNTEER, fullName: 'Swanson, Joe', reports: 1, timeSpentMinutes: 90,
-    members: [person(persons.quahogMember, villages.quahog), person(persons.innsmouthMember, villages.innsmouth)],
   }])
   // Innsmouth's volunteer row carries r2 (a Quahog member) as well as r3
   const i = await metrics(innsmouth)
@@ -117,7 +111,6 @@ test('byMember lists only the village\'s own members; a contact carries full tim
   const q = await metrics(quahog)
   assert.deepEqual(q.friends.byMember, [{
     personId: Q_MEMBER, fullName: 'Griffin, Peter', contacts: 2, timeSpentMinutes: 120,
-    volunteers: [person(persons.innsmouthVolunteer, villages.innsmouth), person(persons.quahogVolunteer, villages.quahog)],
   }])
   // Innsmouth's member: r1 carries its full 90 minutes, plus r3
   const i = await metrics(innsmouth)

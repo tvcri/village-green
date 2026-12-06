@@ -37,15 +37,12 @@ const canonicalActivityType = canonical(FCV_ACTIVITY_TYPES)
 // Totals and pivots count Reports (one fcv_submission row, its time once)
 // over the reports involving the village. byVolunteer/byMember list only the
 // village's OWN people (person.villageId), each with all their reports in
-// range, and the people from any village on the other side. A member row
-// counts Contacts: each carries its report's full time. Held reports are
+// range. A member row counts Contacts: each carries its report's full time. Held reports are
 // excluded throughout; the range is on visitDate, inclusive.
 module.exports.getVillageFriendMetrics = async function (villageId, start, end) {
   const counted = (alias) => `${alias}.held IS NULL AND ${alias}.visitDate BETWEEN ? AND ?`
   const involved = `${counted('fcv')} AND ${villageInvolvementSql('fcv')}`
   const involvedBinds = [start, end, [villageId], [villageId]]
-  const personJson = (p, v) => `JSON_OBJECT('personId', CAST(${p}.id AS CHAR), 'fullName', ${p}.fullName,
-    'villageId', CAST(${p}.villageId AS CHAR), 'villageName', ${v}.name)`
 
   const byContactTypeSql = `
     SELECT fcv.contactType, COUNT(*) AS reports, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS timeSpentMinutes
@@ -63,12 +60,7 @@ module.exports.getVillageFriendMetrics = async function (villageId, start, end) 
           WHERE ${involved} AND LOWER(a.code) IN (?)) t
     GROUP BY t.contactType, t.activityType`
   const byVolunteerSql = `
-    SELECT CAST(pv.id AS CHAR) AS personId, pv.fullName, t.reports, t.minutes AS timeSpentMinutes,
-      COALESCE((SELECT ${dbUtils.jsonArrayAgg({ value: personJson('pm', 'vm'), orderBy: 'pm.fullName, pm.id' })}
-        FROM person pm LEFT JOIN village vm ON vm.id = pm.villageId
-        WHERE pm.id IN (SELECT sm.memberPersonId
-          FROM fcv_submission f JOIN fcv_submission_member sm ON sm.submissionId = f.id
-          WHERE f.volunteerPersonId = pv.id AND ${counted('f')})), JSON_ARRAY()) AS members
+    SELECT CAST(pv.id AS CHAR) AS personId, pv.fullName, t.reports, t.minutes AS timeSpentMinutes
     FROM (SELECT fcv.volunteerPersonId AS pid, COUNT(*) AS reports, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS minutes
           FROM fcv_submission fcv JOIN person p ON p.id = fcv.volunteerPersonId
           WHERE ${counted('fcv')} AND p.villageId = ?
@@ -76,12 +68,7 @@ module.exports.getVillageFriendMetrics = async function (villageId, start, end) 
     JOIN person pv ON pv.id = t.pid
     ORDER BY pv.fullName, pv.id`
   const byMemberSql = `
-    SELECT CAST(pm.id AS CHAR) AS personId, pm.fullName, t.contacts, t.minutes AS timeSpentMinutes,
-      COALESCE((SELECT ${dbUtils.jsonArrayAgg({ value: personJson('pv', 'vv'), orderBy: 'pv.fullName, pv.id' })}
-        FROM person pv LEFT JOIN village vv ON vv.id = pv.villageId
-        WHERE pv.id IN (SELECT f.volunteerPersonId
-          FROM fcv_submission f JOIN fcv_submission_member sm ON sm.submissionId = f.id
-          WHERE sm.memberPersonId = pm.id AND ${counted('f')})), JSON_ARRAY()) AS volunteers
+    SELECT CAST(pm.id AS CHAR) AS personId, pm.fullName, t.contacts, t.minutes AS timeSpentMinutes
     FROM (SELECT sm.memberPersonId AS pid, COUNT(*) AS contacts, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS minutes
           FROM fcv_submission fcv
           JOIN fcv_submission_member sm ON sm.submissionId = fcv.id
@@ -94,8 +81,8 @@ module.exports.getVillageFriendMetrics = async function (villageId, start, end) 
   const [[contactRows], [cellRows], [byVolunteer], [byMember]] = await Promise.all([
     dbUtils.pool.query(byContactTypeSql, involvedBinds),
     dbUtils.pool.query(cellsSql, [...involvedBinds, FCV_ACTIVITY_TYPES]),
-    dbUtils.pool.query(byVolunteerSql, [start, end, start, end, villageId]),
-    dbUtils.pool.query(byMemberSql, [start, end, start, end, villageId])
+    dbUtils.pool.query(byVolunteerSql, [start, end, villageId]),
+    dbUtils.pool.query(byMemberSql, [start, end, villageId])
   ])
 
   // Totals count every involved report, whatever its contact type.

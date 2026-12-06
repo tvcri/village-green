@@ -7178,7 +7178,7 @@ components:
           type: array
           description: >-
             The village's own volunteers (person.villageId), each with all
-            their reports in range and the members on them, from any village.
+            their reports in range.
           items:
             type: object
             additionalProperties: false
@@ -7187,7 +7187,6 @@ components:
             - fullName
             - reports
             - timeSpentMinutes
-            - members
             properties:
               personId:
                 $ref: '#/components/schemas/PersonId'
@@ -7198,15 +7197,11 @@ components:
                 type: integer
               timeSpentMinutes:
                 type: integer
-              members:
-                type: array
-                items:
-                  $ref: '#/components/schemas/FcvPersonResolved'
         byMember:
           type: array
           description: >-
             The village's own members (person.villageId), each with all their
-            contacts in range and the volunteers on them, from any village.
+            contacts in range.
           items:
             type: object
             additionalProperties: false
@@ -7215,7 +7210,6 @@ components:
             - fullName
             - contacts
             - timeSpentMinutes
-            - volunteers
             properties:
               personId:
                 $ref: '#/components/schemas/PersonId'
@@ -7226,10 +7220,6 @@ components:
                 type: integer
               timeSpentMinutes:
                 type: integer
-              volunteers:
-                type: array
-                items:
-                  $ref: '#/components/schemas/FcvPersonResolved'
     VillageMetricsPersonCount:
       type: object
       additionalProperties: false

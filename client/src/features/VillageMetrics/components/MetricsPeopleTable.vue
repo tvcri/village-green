@@ -64,27 +64,27 @@ function onDownloadCsv () {
       <ColumnGroup type="header">
         <Row>
           <Column :header="labels.name" field="fullName" sortable :rowspan="2" />
-          <Column v-if="showServiceRequests" header="Service Requests" :colspan="1" headerClass="group-cell" />
-          <Column v-if="showFriends" header="Friendly Calls & Visits" :colspan="2" headerClass="group-cell" />
+          <Column v-if="showServiceRequests" header="Service Requests" :colspan="1" headerClass="group-cell sr-cell" />
+          <Column v-if="showFriends" header="Friendly Calls & Visits" :colspan="2" headerClass="group-cell friends-cell" />
         </Row>
         <Row>
-          <Column v-if="showServiceRequests" header="Completed" field="completed" sortable headerClass="count-cell" />
+          <Column v-if="showServiceRequests" header="Completed" field="completed" sortable headerClass="count-cell sr-cell" />
           <template v-if="showFriends">
-            <Column :header="labels.friendsCount" field="friendsCount" sortable headerClass="count-cell" />
-            <Column header="Time spent" field="timeSpentMinutes" sortable headerClass="count-cell" />
+            <Column :header="labels.friendsCount" field="friendsCount" sortable headerClass="count-cell friends-cell" />
+            <Column header="Time spent" field="timeSpentMinutes" sortable headerClass="count-cell friends-cell" />
           </template>
         </Row>
       </ColumnGroup>
 
       <Column field="fullName" />
-      <Column v-if="showServiceRequests" field="completed" bodyClass="count-cell col-completed">
+      <Column v-if="showServiceRequests" field="completed" bodyClass="count-cell col-completed sr-cell">
         <template #body="{ data }">{{ dash(data.completed) }}</template>
       </Column>
       <template v-if="showFriends">
-        <Column field="friendsCount" bodyClass="count-cell col-friends">
+        <Column field="friendsCount" bodyClass="count-cell col-friends friends-cell">
           <template #body="{ data }">{{ dash(data.friendsCount) }}</template>
         </Column>
-        <Column field="timeSpentMinutes" bodyClass="count-cell col-time">
+        <Column field="timeSpentMinutes" bodyClass="count-cell col-time friends-cell">
           <template #body="{ data }">{{ time(data.timeSpentMinutes) }}</template>
         </Column>
       </template>
@@ -102,6 +102,25 @@ function onDownloadCsv () {
 }
 .metrics-people-table :deep(th.group-cell .p-datatable-column-header-content) {
   justify-content: center;
+}
+
+/* Each program's columns carry a pale wash of its accent from the summary
+   strip (MetricsSummaryStrip.vue), so the table reads as two groups. A
+   gradient layered as background-image keeps PrimeVue's own header and
+   row-hover background colors underneath the wash. */
+.metrics-people-table {
+  --wash-sr: color-mix(in srgb, var(--p-primary-color, #3b82f6) 7%, transparent);
+  --wash-friends: color-mix(in srgb, var(--p-amber-500, #f59e0b) 10%, transparent);
+}
+:global(html.app-dark .metrics-people-table) {
+  --wash-sr: color-mix(in srgb, var(--p-primary-color, #3b82f6) 12%, transparent);
+  --wash-friends: color-mix(in srgb, var(--p-amber-400, #fbbf24) 10%, transparent);
+}
+.metrics-people-table :deep(.sr-cell) {
+  background-image: linear-gradient(var(--wash-sr), var(--wash-sr));
+}
+.metrics-people-table :deep(.friends-cell) {
+  background-image: linear-gradient(var(--wash-friends), var(--wash-friends));
 }
 
 .table-actions {
