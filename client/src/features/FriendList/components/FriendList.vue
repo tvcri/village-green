@@ -44,9 +44,11 @@ const isMetaMode = computed(() => !route.params.villageId)
 // null in the Hub list, where the Village column shows the member's village.
 const contextVillageId = computed(() => (isMetaMode.value ? null : String(route.params.villageId)))
 
+// Returning from a person page restores the scroll position (keep-alive in
+// App.vue keeps the table's page and filters).
 useScrollRestore(
   isMetaMode.value ? 'meta-friends' : 'friends',
-  null
+  isMetaMode.value ? 'meta-person-detail' : ['member-detail', 'volunteer-detail', 'meta-person-detail']
 )
 
 // Names link to person pages the user may open (lib/personLink.js).
