@@ -3,6 +3,7 @@ import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-li
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { reactive, nextTick } from 'vue'
 import PrimeVue from 'primevue/config'
+import Tooltip from 'primevue/tooltip'
 
 // --- module mocks (must be declared before importing the component under test) ---
 // mockRoute is REACTIVE and mockRouter.replace WRITES BACK into it, assigning a brand new
@@ -124,6 +125,7 @@ function renderPage () {
   return render(VillageMetrics, {
     global: {
       plugins: [PrimeVue],
+      directives: { tooltip: Tooltip },
       stubs: { Chart: ChartStub },
     },
   })
@@ -279,6 +281,33 @@ describe('VillageMetrics container', () => {
     // Ada: 6 + 4 roundtrips = 10; Bob: 4 + 0 = 4
     expect(screen.getAllByText('10').length).toBeGreaterThan(0)
     expect(screen.getAllByText('4').length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Each row shows all of that person's activity in this range.")).toHaveLength(2)
+    // service-request data only: no Friendly Calls & Visits columns
+    expect(screen.queryByText('Contacts')).toBeNull()
+  })
+
+  it('People merges both programs into one row per person', async () => {
+    getVillageMetrics.mockResolvedValue({
+      ...BOTH,
+      friends: {
+        ...FRIENDS,
+        byMember: [
+          { personId: 1, fullName: 'Ada Member', contacts: 3, timeSpentMinutes: 150, volunteers: [{ personId: 9, fullName: 'Vic Visitor', villageId: 1, villageName: 'Testville' }] },
+          { personId: 5, fullName: 'Cal Caller', contacts: 2, timeSpentMinutes: 45, volunteers: [] },
+        ],
+      },
+    })
+    mockRoute.query = { start: '2026-01-01', end: '2026-12-31', view: 'people' }
+    const { container } = await renderLoaded()
+    const memberTable = container.querySelectorAll('.metrics-people-table')[0]
+    const rows = [...memberTable.querySelectorAll('tbody tr')].map(tr => [...tr.cells].map(td => td.textContent.trim()).filter(Boolean))
+    // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2 h 30 m, 1 volunteer
+    expect(rows).toEqual([
+      ['Ada Member', '10', '3', '2 h 30 m', '1'],
+      ['Cal Caller', '—', '2', '45 m', '0'],
+    ])
+    expect(within(memberTable).getByText('Service Requests')).toBeTruthy()
+    expect(within(memberTable).getByText('Friendly Calls & Visits')).toBeTruthy()
   })
 
   it('honors a valid ?tab= on entry and falls back to categories for a bogus value', async () => {
@@ -602,9 +631,17 @@ describe('VillageMetrics container', () => {
 
     it('opens People without service-request data', async () => {
       mockRoute.query = { ...mockRoute.query, view: 'people' }
-      await renderFigures()
+      const { container } = await renderFigures()
       expect(screen.getByText('By member')).toBeTruthy()
+      expect(screen.getByText('By volunteer')).toBeTruthy()
       expect(screen.queryByText('Round trip = 2 legs')).toBeNull()
+      const tables = container.querySelectorAll('.metrics-people-table')
+      expect(tables).toHaveLength(2)
+      for (const table of tables) {
+        expect(within(table).queryByText('Completed')).toBeNull()
+        expect(within(table).queryByText('Service Requests')).toBeNull()
+        expect(within(table).getByText('Time spent')).toBeTruthy()
+      }
     })
   })
 })

@@ -33,13 +33,14 @@ import {
   friendsStrip,
   contactTypeChart,
   activityChart,
+  mergePeople,
 } from '../lib/friendsView.js'
 import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
 import { PROGRAM_TABS, availablePrograms, resolveView, viewQuery } from '../lib/viewState.js'
 import { dateToServiceDate } from '../../../shared/lib/civilDate.js'
 import { csvFilename } from '../lib/metricsCsv.js'
 import MetricsRangePicker from './MetricsRangePicker.vue'
-import MetricsCountTable from './MetricsCountTable.vue'
+import MetricsPeopleTable from './MetricsPeopleTable.vue'
 import MetricsSummaryStrip from './MetricsSummaryStrip.vue'
 import MetricsChartCard from './MetricsChartCard.vue'
 
@@ -285,13 +286,23 @@ const activityView = computed(() => {
 })
 
 // People counts are "completed" counts, so the legs bump always applies when the
-// toggle is on. Done here, not inside the (unchanged) MetricsCountTable.
+// toggle is on. Done here, before the rows meet the other program's.
 function adjustPeople (rows) {
   return rows.map(r => ({ ...r, count: r.count + (legs.value ? (r.completedRoundTrips ?? 0) : 0) }))
 }
 
+// Service-request rows only, legs-adjusted. The PDF still reads these.
 const memberRows = computed(() => (hasSr.value ? adjustPeople(metrics.value.byMember ?? []) : []))
 const volunteerRows = computed(() => (hasSr.value ? adjustPeople(metrics.value.byVolunteer ?? []) : []))
+
+// The People tables: both programs, one row per person. A program the page
+// does not have is passed as null, so its columns stay hidden.
+const memberPeople = computed(() => mergePeople('member',
+  hasSr.value ? memberRows.value : null,
+  hasFriends.value ? metrics.value.friends.byMember : null))
+const volunteerPeople = computed(() => mergePeople('volunteer',
+  hasSr.value ? volunteerRows.value : null,
+  hasFriends.value ? metrics.value.friends.byVolunteer : null))
 
 // Filenames carry the filter state because the contents do: without it, four
 // downloads at different statuses all collide as one name in Downloads.
@@ -622,16 +633,30 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
         </TabPanels>
       </Tabs>
 
-      <div v-else class="people-grid">
+      <div v-else class="people-stack">
         <section class="metrics-section">
           <h2>By member</h2>
-          <p class="caption">Completed requests only.</p>
-          <MetricsCountTable :rows="memberRows" nameHeader="Member" :csvFilename="memberCsvName" />
+          <p class="caption">Each row shows all of that person's activity in this range.</p>
+          <MetricsPeopleTable
+            kind="member"
+            :rows="memberPeople"
+            :showServiceRequests="hasSr"
+            :showFriends="hasFriends"
+            :contextVillageId="villageId"
+            :csvFilename="memberCsvName"
+          />
         </section>
         <section class="metrics-section">
           <h2>By volunteer</h2>
-          <p class="caption">Completed requests only.</p>
-          <MetricsCountTable :rows="volunteerRows" nameHeader="Volunteer" :csvFilename="volunteerCsvName" />
+          <p class="caption">Each row shows all of that person's activity in this range.</p>
+          <MetricsPeopleTable
+            kind="volunteer"
+            :rows="volunteerPeople"
+            :showServiceRequests="hasSr"
+            :showFriends="hasFriends"
+            :contextVillageId="villageId"
+            :csvFilename="volunteerCsvName"
+          />
         </section>
       </div>
     </template>
@@ -746,15 +771,9 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
   margin-bottom: 1rem;
 }
 .panel-filters label { color: var(--color-text-muted, #6b7280); font-size: 0.85rem; }
-/* `minmax(320px, ...)` is a hard floor: on a 320-390px viewport the 320px track
-   plus the page's own horizontal padding overflowed the screen. min() lets the
-   track collapse to the available width on a phone while still giving two
-   columns the moment there is room for them. */
-.people-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: 1.5rem;
-}
+/* Stacked, not side by side: each table carries both programs' columns.
+   min-width: 0 lets a wide table scroll inside its own wrapper on a phone. */
+.people-stack { min-width: 0; }
 .loading-state { padding: 2rem; }
 
 @media (max-width: 640px) {

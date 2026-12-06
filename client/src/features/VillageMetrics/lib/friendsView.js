@@ -79,3 +79,44 @@ export function activityChart (friends, contactType, measure) {
   })
   return { ...build(rows, total), total }
 }
+
+// The People tables: one row per person with activity in either program.
+// Service-request rows arrive with `count` already legs-adjusted. A null cell
+// means no activity in that program (shown as —); a null array means the page
+// does not have that program. The two programs' numbers are never combined.
+const PEOPLE_KINDS = {
+  member: { friendsCount: 'contacts', others: 'volunteers' },
+  volunteer: { friendsCount: 'reports', others: 'members' },
+}
+
+export function mergePeople (kind, srRows, friendRows) {
+  const keys = PEOPLE_KINDS[kind]
+  const byId = new Map()
+  const rowFor = (person) => {
+    const id = String(person.personId)
+    if (!byId.has(id)) {
+      byId.set(id, {
+        personId: person.personId,
+        fullName: person.fullName,
+        completed: null,
+        friendsCount: null,
+        timeSpentMinutes: null,
+        othersCount: null,
+        others: [],
+      })
+    }
+    return byId.get(id)
+  }
+  for (const r of srRows ?? []) rowFor(r).completed = r.count
+  for (const r of friendRows ?? []) {
+    const row = rowFor(r)
+    const others = (r[keys.others] ?? []).map(({ personId, fullName, villageId, villageName }) => ({ personId, fullName, villageId, villageName }))
+    Object.assign(row, {
+      friendsCount: r[keys.friendsCount],
+      timeSpentMinutes: r.timeSpentMinutes,
+      othersCount: others.length,
+      others,
+    })
+  }
+  return [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName))
+}

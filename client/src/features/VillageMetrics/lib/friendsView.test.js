@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatMinutes, friendsStrip, contactTypeChart, activityChart } from './friendsView.js'
+import { formatMinutes, friendsStrip, contactTypeChart, activityChart, mergePeople } from './friendsView.js'
 
 const totals0 = { reports: 0, timeSpentMinutes: 0, volunteersActive: 0, membersContacted: 0 }
 const quahog = {
@@ -90,5 +90,61 @@ describe('activityChart', () => {
     expect(by.Wellness).toBe(1)
     expect(by.Outing).toBe(0)
     expect(c.rows).toHaveLength(9)
+  })
+})
+
+describe('mergePeople', () => {
+  const kingsport = { personId: '7', fullName: 'Kingsport, Kay', villageId: '3', villageName: 'Kingsport' }
+  const local = { personId: '8', fullName: 'Local, Lou', villageId: '1', villageName: 'Testville' }
+
+  it('joins a member in both programs into one row with both numbers', () => {
+    const rows = mergePeople('member',
+      [{ personId: '1', fullName: 'Arden, Ann', count: 5, completedRoundTrips: 2 }],
+      [{ personId: '1', fullName: 'Arden, Ann', contacts: 3, timeSpentMinutes: 90, volunteers: [kingsport, local] }])
+    expect(rows).toEqual([{
+      personId: '1',
+      fullName: 'Arden, Ann',
+      completed: 5,
+      friendsCount: 3,
+      timeSpentMinutes: 90,
+      othersCount: 2,
+      others: [kingsport, local],
+    }])
+  })
+
+  it('gives a service-request-only person null Friendly Calls & Visits cells', () => {
+    const [row] = mergePeople('member', [{ personId: '1', fullName: 'Arden, Ann', count: 4, completedRoundTrips: 0 }], [])
+    expect(row).toMatchObject({ completed: 4, friendsCount: null, timeSpentMinutes: null, othersCount: null, others: [] })
+  })
+
+  it('gives a Friendly Calls & Visits-only person a null Completed cell', () => {
+    const [row] = mergePeople('volunteer', [],
+      [{ personId: '2', fullName: 'Birch, Bo', reports: 6, timeSpentMinutes: 45, members: [local] }])
+    expect(row).toMatchObject({ completed: null, friendsCount: 6, timeSpentMinutes: 45, othersCount: 1, others: [local] })
+  })
+
+  it('reads reports and members for volunteers, contacts and volunteers for members', () => {
+    const friends = [{ personId: '2', fullName: 'Birch, Bo', contacts: 9, reports: 6, timeSpentMinutes: 45, members: [local], volunteers: [kingsport] }]
+    expect(mergePeople('volunteer', null, friends)[0]).toMatchObject({ friendsCount: 6, others: [local] })
+    expect(mergePeople('member', null, friends)[0]).toMatchObject({ friendsCount: 9, others: [kingsport] })
+  })
+
+  it('keeps only personId, fullName, villageId and villageName on others', () => {
+    const [row] = mergePeople('volunteer', null,
+      [{ personId: '2', fullName: 'Birch, Bo', reports: 1, timeSpentMinutes: 5, members: [{ ...local, extra: 'x' }] }])
+    expect(row.others).toEqual([local])
+  })
+
+  it('accepts an absent program as null', () => {
+    expect(mergePeople('member', null, null)).toEqual([])
+    const [row] = mergePeople('member', [{ personId: '1', fullName: 'Arden, Ann', count: 2, completedRoundTrips: 0 }], null)
+    expect(row.friendsCount).toBeNull()
+  })
+
+  it('sorts by fullName across both programs', () => {
+    const rows = mergePeople('member',
+      [{ personId: '3', fullName: 'Cole, Cy', count: 1, completedRoundTrips: 0 }, { personId: '1', fullName: 'Arden, Ann', count: 1, completedRoundTrips: 0 }],
+      [{ personId: '2', fullName: 'Birch, Bo', contacts: 1, timeSpentMinutes: 5, volunteers: [] }])
+    expect(rows.map(r => r.fullName)).toEqual(['Arden, Ann', 'Birch, Bo', 'Cole, Cy'])
   })
 })
