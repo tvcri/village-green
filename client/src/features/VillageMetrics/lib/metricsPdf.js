@@ -292,8 +292,11 @@ function drawPeopleCard (page, fonts, { title, nameHeader, columns, rows }, y) {
 function drawPeopleTable (flow, fonts, kind, rows, show) {
   const l = PEOPLE_LABELS[kind]
   const columns = peopleColumns(kind, show)
+  // Draws at least one card, even for an empty table: a forced page break
+  // re-enters the loop rather than testing `i < rows.length`, which is
+  // already false for no rows and would leave the new page blank.
   let i = 0
-  do {
+  while (true) {
     const room = Math.floor((flow.y - CONTENT_FLOOR - PEOPLE_CHROME) / PEOPLE_ROW_H)
     const remaining = rows.length - i
     if (room < Math.min(Math.max(remaining, 1), PEOPLE_MIN_ROWS)) {
@@ -309,7 +312,8 @@ function drawPeopleTable (flow, fonts, kind, rows, show) {
     }, flow.y)
     flow.y -= cardH + CARD_GAP
     i += chunk.length
-  } while (i < rows.length)
+    if (i >= rows.length) break
+  }
 }
 
 // ---- page 1 figures ----

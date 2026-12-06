@@ -268,6 +268,31 @@ describe('metricsPdf', () => {
     expect(text.slice(n, n + 5)).toEqual(['N, P00', '—', '2', '41 h 30 m', '1'])
   })
 
+  // An empty table that needs a page break must still be drawn on the new
+  // page. Under the village People rule a volunteer list can be empty while
+  // the member list is long. Swept over member counts so some land the member
+  // table near the page floor, whatever the exact row heights.
+  it('draws an empty volunteer table after a page break, leaving no footer-only page', async () => {
+    const footerOnly = []
+    const missing = []
+    for (let n = 1; n <= 120; n++) {
+      const pages = await pageTexts(await buildMetricsPdf(report({
+        friends: null,
+        people: {
+          members: mergePeople('member', people(n, 'M'), null),
+          volunteers: [],
+          showServiceRequests: true,
+          showFriends: false,
+        },
+      })))
+      const text = allText(pages)
+      if (!text.includes('By volunteer') || !text.includes('No activity in this range.')) missing.push(n)
+      if (pages.some(p => p.length === 1)) footerOnly.push(n)
+    }
+    expect(missing).toEqual([])
+    expect(footerOnly).toEqual([])
+  })
+
   it('puts the footer on every page', async () => {
     const pages = await pageTexts(await buildMetricsPdf(report({ people: peopleBlock({ members: 60, volunteers: 60 }) })))
     for (const p of pages) {
