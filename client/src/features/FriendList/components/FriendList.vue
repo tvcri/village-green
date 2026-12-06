@@ -18,8 +18,6 @@ import ExportButton from '../../../components/ExportButton.vue'
 import TableFooter from '../../../components/TableFooter.vue'
 import { getFriends } from '../api/friendApi.js'
 import { memberVillageTag, volunteerVillageTag } from '../lib/villageTag.js'
-import { personLink } from '../lib/personLink.js'
-import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
 import { useFriendWindow } from '../composables/useFriendWindow.js'
 import { useFriendFilters, personName } from '../composables/useFriendFilters.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
@@ -44,18 +42,10 @@ const isMetaMode = computed(() => !route.params.villageId)
 // null in the Hub list, where the Village column shows the member's village.
 const contextVillageId = computed(() => (isMetaMode.value ? null : String(route.params.villageId)))
 
-// Returning from a person page restores the scroll position (keep-alive in
-// App.vue keeps the table's page and filters).
 useScrollRestore(
   isMetaMode.value ? 'meta-friends' : 'friends',
-  isMetaMode.value ? 'meta-person-detail' : ['member-detail', 'volunteer-detail', 'meta-person-detail']
+  null
 )
-
-// Names link to person pages the user may open (lib/personLink.js).
-const { hasPermission, hasFederationAccess } = useCurrentUser()
-const linkFor = (person, role) => personLink(person, role, contextVillageId.value, {
-  hasPermission, hasFederationAccess: hasFederationAccess.value
-})
 
 const contactTypeOptions = ['In-Person', 'Phone', 'Virtual']
 const activityTypeOptions = [
@@ -423,8 +413,7 @@ function toggleNotes(event, friendId) {
         <div class="card-row">
           <span class="label">Member:</span>
           <span class="person-cell">
-            <RouterLink v-if="linkFor(f.member, 'member')" :to="linkFor(f.member, 'member')" class="person-link">{{ personName(f.member) }}</RouterLink>
-            <template v-else>{{ personName(f.member) }}</template>
+            {{ personName(f.member) }}
             <Tag
               v-if="memberVillageTag(f.member, contextVillageId)"
               :value="memberVillageTag(f.member, contextVillageId)"
@@ -441,8 +430,7 @@ function toggleNotes(event, friendId) {
         <div class="card-row">
           <span class="label">Volunteer:</span>
           <span class="person-cell">
-            <RouterLink v-if="linkFor(f.volunteer, 'volunteer')" :to="linkFor(f.volunteer, 'volunteer')" class="person-link">{{ personName(f.volunteer) }}</RouterLink>
-            <template v-else>{{ personName(f.volunteer) }}</template>
+            {{ personName(f.volunteer) }}
             <Tag
               v-if="volunteerVillageTag(f.volunteer, f.member, contextVillageId)"
               :value="volunteerVillageTag(f.volunteer, f.member, contextVillageId)"
@@ -528,8 +516,7 @@ function toggleNotes(event, friendId) {
       <Column header="Member" sortable sortField="memberName" style="width: 14%">
         <template #body="{ data }">
           <span class="person-cell">
-            <RouterLink v-if="linkFor(data.member, 'member')" :to="linkFor(data.member, 'member')" class="person-link">{{ personName(data.member) }}</RouterLink>
-            <template v-else>{{ personName(data.member) }}</template>
+            {{ personName(data.member) }}
             <Tag
               v-if="memberVillageTag(data.member, contextVillageId)"
               :value="memberVillageTag(data.member, contextVillageId)"
@@ -548,8 +535,7 @@ function toggleNotes(event, friendId) {
       <Column header="Volunteer" sortable sortField="volunteerName" style="width: 14%">
         <template #body="{ data }">
           <span class="person-cell">
-            <RouterLink v-if="linkFor(data.volunteer, 'volunteer')" :to="linkFor(data.volunteer, 'volunteer')" class="person-link">{{ personName(data.volunteer) }}</RouterLink>
-            <template v-else>{{ personName(data.volunteer) }}</template>
+            {{ personName(data.volunteer) }}
             <Tag
               v-if="volunteerVillageTag(data.volunteer, data.member, contextVillageId)"
               :value="volunteerVillageTag(data.volunteer, data.member, contextVillageId)"
@@ -656,10 +642,6 @@ h1 { margin: 0; color: var(--color-text-primary); }
   align-items: center;
   gap: 0.35rem;
 }
-
-/* Matches the breadcrumb links. */
-.person-link { color: var(--p-primary-400); text-decoration: none; }
-.person-link:hover { color: var(--p-primary-600); text-decoration: underline; }
 
 .village-tag {
   font-size: 0.8rem;
