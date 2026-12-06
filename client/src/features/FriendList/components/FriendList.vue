@@ -15,6 +15,7 @@ import { useToast } from 'primevue/usetoast'
 import ExportButton from '../../../components/ExportButton.vue'
 import TableFooter from '../../../components/TableFooter.vue'
 import { getFriends } from '../api/friendApi.js'
+import { villageTagFor } from '../lib/villageTag.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
@@ -27,6 +28,9 @@ let toast = null
 onMounted(() => { toast = useToast() })
 
 const isMetaMode = computed(() => !route.params.villageId)
+// The village whose list this is, for the village tags on names from other
+// villages. null in the Hub list, where every name with a village is tagged.
+const contextVillageId = computed(() => (isMetaMode.value ? null : String(route.params.villageId)))
 
 useScrollRestore(
   isMetaMode.value ? 'meta-friends' : 'friends',
@@ -189,9 +193,10 @@ const isCreatingSheet = ref(false)
 
 const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
   visitDate: f.visitDate,
-  villageName: f.village?.name ?? '',
   memberName: personName(f.member),
+  memberVillage: f.member?.villageName ?? '',
   volunteerName: personName(f.volunteer),
+  volunteerVillage: f.volunteer?.villageName ?? '',
   contactType: f.contactType ?? '',
   activityTypes: (f.activityTypes ?? []).join('; '),
   timeSpentMinutes: f.timeSpentMinutes,
@@ -203,9 +208,10 @@ const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
 
 const columnsForCsv = computed(() => [
   { header: 'Visit Date', key: 'visitDate' },
-  ...(isMetaMode.value ? [{ header: 'Village', key: 'villageName' }] : []),
   { header: 'Member', key: 'memberName' },
+  { header: 'Member Village', key: 'memberVillage' },
   { header: 'Volunteer', key: 'volunteerName' },
+  { header: 'Volunteer Village', key: 'volunteerVillage' },
   { header: 'Contact Type', key: 'contactType' },
   { header: 'Activities', key: 'activityTypes' },
   { header: 'Time (minutes)', key: 'timeSpentMinutes' },
@@ -364,14 +370,16 @@ function toggleNotes(event, friendId) {
           <span class="label">Date:</span>
           <span>{{ f.visitDate }}</span>
         </div>
-        <div v-if="isMetaMode" class="card-row">
-          <span class="label">Village:</span>
-          <span>{{ f.village?.name ?? '—' }}</span>
-        </div>
         <div class="card-row">
           <span class="label">Member:</span>
           <span class="person-cell">
             {{ personName(f.member) }}
+            <Tag
+              v-if="villageTagFor(f.member, contextVillageId)"
+              :value="villageTagFor(f.member, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(f.member)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -383,6 +391,12 @@ function toggleNotes(event, friendId) {
           <span class="label">Volunteer:</span>
           <span class="person-cell">
             {{ personName(f.volunteer) }}
+            <Tag
+              v-if="villageTagFor(f.volunteer, contextVillageId)"
+              :value="villageTagFor(f.volunteer, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(f.volunteer)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -453,16 +467,16 @@ function toggleNotes(event, friendId) {
 
       <Column field="visitDate" header="Visit Date" sortable style="width: 10%" />
 
-      <Column v-if="isMetaMode" header="Village" style="width: 12%">
-        <template #body="{ data }">
-          {{ data.village?.name ?? '—' }}
-        </template>
-      </Column>
-
       <Column header="Member" sortable sortField="memberName" style="width: 14%">
         <template #body="{ data }">
           <span class="person-cell">
             {{ personName(data.member) }}
+            <Tag
+              v-if="villageTagFor(data.member, contextVillageId)"
+              :value="villageTagFor(data.member, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(data.member)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -476,6 +490,12 @@ function toggleNotes(event, friendId) {
         <template #body="{ data }">
           <span class="person-cell">
             {{ personName(data.volunteer) }}
+            <Tag
+              v-if="villageTagFor(data.volunteer, contextVillageId)"
+              :value="villageTagFor(data.volunteer, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(data.volunteer)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -624,6 +644,11 @@ function toggleNotes(event, friendId) {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+.village-tag {
+  font-size: 0.8rem;
+  flex-shrink: 0;
 }
 
 .unresolved-icon {
