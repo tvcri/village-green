@@ -1,0 +1,81 @@
+// Pure view-model helpers for the Friendly Calls & Visits half of the Village
+// Metrics page: no Vue, no DOM. Consumes the `friends` block of the
+// VillageMetrics payload (components.schemas.VillageFriendMetrics).
+import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
+
+// Fixed color per category so colors stay stable as filters change.
+const CONTACT_COLORS = {
+  'In-Person': '#22c55e',
+  Phone: '#0ea5e9',
+  Virtual: '#8b5cf6',
+}
+
+const ACTIVITY_COLORS = {
+  companionship: '#0ea5e9',
+  activity: '#22c55e',
+  assistance: '#f59e0b',
+  outdoors: '#14b8a6',
+  outing: '#8b5cf6',
+  dining: '#f97316',
+  wellness: '#ec4899',
+  pet: '#64748b',
+  other: '#94a3b8',
+}
+
+// 0 -> '0 m', 45 -> '45 m', 60 -> '1 h', 2490 -> '41 h 30 m', 75000 -> '1,250 h'.
+export function formatMinutes (min) {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  if (h === 0) return `${m} m`
+  const hours = `${h.toLocaleString('en-US')} h`
+  return m === 0 ? hours : `${hours} ${m} m`
+}
+
+export function friendsStrip (friends) {
+  const t = friends.totals
+  return [
+    { label: 'Reports', value: String(t.reports) },
+    { label: 'Time spent', value: formatMinutes(t.timeSpentMinutes) },
+    { label: 'Volunteers active', value: String(t.volunteersActive) },
+    { label: 'Members contacted', value: String(t.membersContacted) },
+  ]
+}
+
+const measureOf = (entry, measure) => (entry ? (measure === 'time' ? entry.timeSpentMinutes : entry.reports) : 0)
+const display = (value, measure) => (measure === 'time' ? formatMinutes(value) : String(value))
+
+function build (rows, total) {
+  const withPct = rows.map(r => ({ ...r, display: display(r.value, r.measure), pct: total > 0 ? r.value / total : 0 }))
+  const clean = withPct.map(({ measure, ...r }) => r)
+  const slices = clean.filter(r => r.value > 0).map(({ label, value, color }) => ({ label, value, color }))
+  return { slices, rows: clean }
+}
+
+// Contact-type split, optionally for one activity. pct is the share of the
+// row total, so the rows partition.
+export function contactTypeChart (friends, activity, measure) {
+  const rows = CONTACT_TYPES.map((type) => {
+    const entry = activity === 'all'
+      ? friends.byContactType.find(e => e.contactType === type)
+      : friends.cells.find(c => c.contactType === type && c.activityType === activity)
+    return { label: type, value: measureOf(entry, measure), color: CONTACT_COLORS[type], measure }
+  })
+  const total = rows.reduce((sum, r) => sum + r.value, 0)
+  return build(rows, total)
+}
+
+// Activity split, optionally for one contact type. A report counts once per
+// activity it lists, so pct is of the report total and may sum past 1.
+export function activityChart (friends, contactType, measure) {
+  const totalEntry = contactType === 'all'
+    ? friends.totals
+    : friends.byContactType.find(e => e.contactType === contactType)
+  const total = measureOf(totalEntry, measure)
+  const rows = ACTIVITY_TYPES.map((code) => {
+    const entry = contactType === 'all'
+      ? friends.byActivity.find(e => e.activityType === code)
+      : friends.cells.find(c => c.contactType === contactType && c.activityType === code)
+    return { label: activityLabel(code), value: measureOf(entry, measure), color: ACTIVITY_COLORS[code], measure }
+  })
+  return { ...build(rows, total), total }
+}
