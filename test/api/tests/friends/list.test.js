@@ -192,3 +192,72 @@ test('a report split across two members lists one row per member', async (t) => 
   assert.equal(old[0].friendId, legacy.id)
   assert.deepEqual(old[0].member, { rawName: 'Old Timer' })
 })
+
+// ---- village scope follows each person's village (VG-202612-550) ----
+// A report involves a village when its volunteer or any member has that
+// village (person.villageId). The JotForm village (fcv_submission.villageId)
+// is informational and plays no part. Rows go straight into the tables
+// (ids 67…, visit dates in 2026-04) and are deleted after each test.
+
+let reportSeq = 0
+async function insertReport (t, { formVillage, volunteer, members = [] }) {
+  const id = `67${String(Date.now()).padStart(13, '0')}${String(++reportSeq).padStart(3, '0')}`
+  await withDb(async c => {
+    await c.query(
+      `INSERT INTO fcv_submission (id, villageId, volunteerPersonId, visitDate, timeSpentMinutes,
+         contactType, activityTypes, notes, submittedAt)
+       VALUES (?, ?, ?, '2026-04-15', 30, 'Phone', CAST('["companionship"]' AS JSON), 'Village scope test', '2026-04-15 10:00:00')`,
+      [id, formVillage, volunteer ?? null])
+    for (const m of members) {
+      await c.query('INSERT INTO fcv_submission_member (submissionId, memberPersonId) VALUES (?, ?)', [id, m])
+    }
+  })
+  t.after(() => withDb(c => c.query('DELETE FROM fcv_submission WHERE id = ?', [id])))
+  return id
+}
+const miskatonic = String(villages.miskatonic.id)
+const listFor = async (token, villageId) =>
+  (await vgCall('getFriends', villageId ? { villageId } : {}, { token })).json
+
+test('a report is visible to the volunteer\'s village and the member\'s village, not the form village', async (t) => {
+  const id = await insertReport(t, {
+    formVillage: villages.miskatonic.id, volunteer: persons.quahogVolunteer.id, members: [persons.innsmouthMember.id],
+  })
+  assert.ok(idsOf(await listFor(tokens.users.full_v1, [quahog])).includes(id), 'Quahog (volunteer) sees it')
+  assert.ok(idsOf(await listFor(tokens.users.full_v2, [innsmouth])).includes(id), 'Innsmouth (member) sees it')
+  assert.ok(!idsOf(await listFor(tokens.users.full_v3, [miskatonic])).includes(id), 'Miskatonic (form only) does not')
+})
+
+test('resolved people carry their own village', async (t) => {
+  const id = await insertReport(t, {
+    formVillage: villages.miskatonic.id, volunteer: persons.quahogVolunteer.id, members: [persons.innsmouthMember.id],
+  })
+  const row = (await listFor(tokens.users.full_v1, [quahog])).find(r => r.submissionId === id)
+  assert.equal(row.volunteer.villageId, quahog)
+  assert.equal(row.volunteer.villageName, villages.quahog.name)
+  assert.equal(row.member.villageId, innsmouth)
+  assert.equal(row.member.villageName, villages.innsmouth.name)
+})
+
+test('a report involving two granted villages appears once per member row', async (t) => {
+  const id = await insertReport(t, {
+    formVillage: villages.quahog.id, volunteer: persons.quahogVolunteer.id, members: [persons.innsmouthMember.id],
+  })
+  const rows = (await listFor(tokens.users.multi, [quahog, innsmouth])).filter(r => r.submissionId === id)
+  assert.equal(rows.length, 1)
+})
+
+test('every member row of a visible multi-member report is returned', async (t) => {
+  const id = await insertReport(t, {
+    formVillage: villages.miskatonic.id, volunteer: persons.miskatonicVolunteer.id,
+    members: [persons.quahogMember.id, persons.miskatonicMember.id],
+  })
+  const rows = (await listFor(tokens.users.full_v1, [quahog])).filter(r => r.submissionId === id)
+  assert.equal(rows.length, 2)
+})
+
+test('a report with no resolved person involves no village', async (t) => {
+  const id = await insertReport(t, { formVillage: villages.quahog.id, volunteer: null })
+  assert.ok(!idsOf(await listFor(tokens.users.full_v1, [quahog])).includes(id), 'no village list shows it')
+  assert.ok(idsOf(await listFor(tokens.users.admin)).includes(id), 'a federation reader still does')
+})

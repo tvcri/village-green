@@ -2,6 +2,20 @@
 
 const dbUtils = require('./utils')
 
+// A report involves a village when its volunteer or any of its members has
+// that village (person.villageId). The village picked on JotForm
+// (fcv_submission.villageId) is informational and plays no part. Returns a
+// self-contained fragment with TWO `IN (?)` placeholders; bind the same
+// village-id array to both.
+function villageInvolvementSql (alias = 'fcv') {
+  return `(EXISTS (SELECT 1 FROM person inv_v
+            WHERE inv_v.id = ${alias}.volunteerPersonId AND inv_v.villageId IN (?))
+    OR EXISTS (SELECT 1 FROM fcv_submission_member inv_sm
+            JOIN person inv_m ON inv_m.id = inv_sm.memberPersonId
+            WHERE inv_sm.submissionId = ${alias}.id AND inv_m.villageId IN (?)))`
+}
+module.exports.villageInvolvementSql = villageInvolvementSql
+
 module.exports.getFriends = async function ({ villageIdsGranted, villageId, volunteerPersonId, memberPersonId, dateStart, dateEnd, contactType, activityType, volunteerName, memberName }) {
   const columns = [
     "IF(fsm.memberPersonId IS NOT NULL, CONCAT(fcv.id, ':', fsm.memberPersonId), CAST(fcv.id AS CHAR)) AS friendId",
@@ -18,11 +32,13 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
       NULL
     ) AS village`,
     `IF(fcv.volunteerPersonId IS NOT NULL,
-      JSON_OBJECT('personId', CAST(pv.id AS CHAR), 'fullName', pv.fullName),
+      JSON_OBJECT('personId', CAST(pv.id AS CHAR), 'fullName', pv.fullName,
+        'villageId', CAST(pv.villageId AS CHAR), 'villageName', vpv.name),
       JSON_OBJECT('rawName', fcv.rawVolunteerName)
     ) AS volunteer`,
     `IF(fsm.memberPersonId IS NOT NULL,
-      JSON_OBJECT('personId', CAST(pm.id AS CHAR), 'fullName', pm.fullName),
+      JSON_OBJECT('personId', CAST(pm.id AS CHAR), 'fullName', pm.fullName,
+        'villageId', CAST(pm.villageId AS CHAR), 'villageName', vpm.name),
       JSON_OBJECT('rawName', fcv.rawMemberName)
     ) AS member`
   ]
@@ -30,24 +46,26 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
     'fcv_submission fcv',
     'LEFT JOIN village v ON v.id = fcv.villageId',
     'LEFT JOIN person pv ON pv.id = fcv.volunteerPersonId',
+    'LEFT JOIN village vpv ON vpv.id = pv.villageId',
     'LEFT JOIN fcv_submission_member fsm ON fsm.submissionId = fcv.id',
-    'LEFT JOIN person pm ON pm.id = fsm.memberPersonId'
+    'LEFT JOIN person pm ON pm.id = fsm.memberPersonId',
+    'LEFT JOIN village vpm ON vpm.id = pm.villageId'
   ])
   // A report the JotForm sync is holding (fcv_submission.held set) is not a
   // Friends row until staff resolve the hold; this applies to every caller.
   const predicates = { statements: ['fcv.held IS NULL'], binds: [] }
 
   if (villageIdsGranted !== null) {
-    // Non-federation caller: restrict to the villages they were granted
-    // friend:read in. villageIdsGranted === null means a federation-wide
-    // read, which is unrestricted here.
+    // Non-federation caller: restrict to reports involving the villages they
+    // were granted friend:read in. villageIdsGranted === null means a
+    // federation-wide read, which is unrestricted here.
     if (!villageIdsGranted.length) return []
-    predicates.statements.push('fcv.villageId IN (?)')
-    predicates.binds.push(villageIdsGranted)
+    predicates.statements.push(villageInvolvementSql('fcv'))
+    predicates.binds.push(villageIdsGranted, villageIdsGranted)
   }
   if (villageId && villageId.length > 0) {
-    predicates.statements.push('fcv.villageId IN (?)')
-    predicates.binds.push(villageId)
+    predicates.statements.push(villageInvolvementSql('fcv'))
+    predicates.binds.push(villageId, villageId)
   }
   if (volunteerPersonId) {
     predicates.statements.push('fcv.volunteerPersonId = ?')

@@ -3,23 +3,34 @@ import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue
 import { useRoute } from 'vue-router'
 import { useScrollRestore } from '../../../shared/composables/useScrollRestore.js'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
+import AutoComplete from 'primevue/autocomplete'
+import Badge from 'primevue/badge'
 import Button from 'primevue/button'
-import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
-import DatePicker from 'primevue/datepicker'
+import MultiSelect from 'primevue/multiselect'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
 import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
+import DateRangeRow from '../../../components/DateRangeRow.vue'
 import ExportButton from '../../../components/ExportButton.vue'
 import TableFooter from '../../../components/TableFooter.vue'
 import { getFriends } from '../api/friendApi.js'
+import { memberVillageTag, volunteerVillageTag } from '../lib/villageTag.js'
+import { useFriendWindow } from '../composables/useFriendWindow.js'
+import { useFriendFilters, personName } from '../composables/useFriendFilters.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
 
 defineOptions({ name: 'FriendList' })
+
+// One component serves both lists, and each follows its service request
+// counterpart: the village list (VillageServiceRequestList) has an inline
+// filter row; the Hub list (MetaServiceRequestList) has a collapsible,
+// labeled filter panel with a count badge. Both fetch a date window and
+// filter the loaded rows in the browser.
 
 const route = useRoute()
 
@@ -27,26 +38,14 @@ let toast = null
 onMounted(() => { toast = useToast() })
 
 const isMetaMode = computed(() => !route.params.villageId)
+// The village whose list this is, for the village tags (lib/villageTag.js).
+// null in the Hub list, where the Village column shows the member's village.
+const contextVillageId = computed(() => (isMetaMode.value ? null : String(route.params.villageId)))
 
 useScrollRestore(
   isMetaMode.value ? 'meta-friends' : 'friends',
   null
 )
-
-function thirtyDaysAgo() {
-  const d = new Date()
-  d.setDate(d.getDate() - 30)
-  return d
-}
-
-const selectedVillage = ref(null)
-const volunteerName = ref('')
-const memberName = ref('')
-const dateStart = ref(isMetaMode.value ? null : thirtyDaysAgo())
-const dateEnd = ref(null)
-const selectedContactType = ref(null)
-const selectedActivityType = ref(null)
-const filtersCollapsed = ref(false)
 
 const contactTypeOptions = ['In-Person', 'Phone', 'Virtual']
 const activityTypeOptions = [
@@ -54,48 +53,94 @@ const activityTypeOptions = [
   'outing', 'dining', 'wellness', 'pet', 'other'
 ]
 
-const hasFilter = computed(() =>
-  selectedVillage.value ||
-  volunteerName.value.trim() ||
-  memberName.value.trim() ||
-  dateStart.value ||
-  dateEnd.value ||
-  selectedContactType.value ||
-  selectedActivityType.value
-)
-
-const { state: friends, isLoading, execute: fetchFriends } = useAsyncState(
-  () => getFriends({
-    villageId: isMetaMode.value ? (selectedVillage.value?.villageId ?? null) : route.params.villageId,
-    volunteerName: volunteerName.value.trim() || undefined,
-    memberName: memberName.value.trim() || undefined,
-    dateStart: dateStart.value ? formatDateParam(dateStart.value) : undefined,
-    dateEnd: dateEnd.value ? formatDateParam(dateEnd.value) : undefined,
-    contactType: selectedContactType.value || undefined,
-    activityType: selectedActivityType.value || undefined,
-  }),
-  { immediate: false }
-)
+// Hub list only: the village filter narrows the fetch, as on the Hub service
+// request list. Holds the village name ('' / null = all villages).
+const selectedVillage = ref(null)
+const filtersCollapsed = ref(true)
 
 const { state: allVillages } = useAsyncState(
   () => isMetaMode.value ? getVillages() : null,
   { immediate: true }
 )
 
-watch(hasFilter, (val) => {
-  if (!val) friends.value = null
+const {
+  windowStart, windowEnd,
+  rows: friends, isLoading, error, hasLoadedOnce, fetchRows
+} = useFriendWindow({
+  fetcher: (params) => getFriends({
+    villageId: isMetaMode.value
+      ? (allVillages.value ?? []).find(v => v.name === selectedVillage.value)?.villageId
+      : route.params.villageId,
+    ...params
+  })
 })
+
+const {
+  selectedMember, selectedVolunteer, selectedContactTypes, selectedActivities,
+  memberNames, volunteerNames, filteredRows,
+  activeFilterCount: rowFilterCount, clearAll
+} = useFriendFilters(friends)
+
+// The Selects use null for "no filter" (so show-clear appears only for a real
+// choice); the composable uses ''. Bridge the two.
+const nullable = (r) => computed({
+  get: () => r.value || null,
+  set: (val) => { r.value = val ?? '' }
+})
+const memberChoice = nullable(selectedMember)
+const volunteerChoice = nullable(selectedVolunteer)
+
+// Village list: AutoComplete inputs, applied on select only; clearing the
+// input clears the applied filter.
+const memberInput = ref('')
+const volunteerInput = ref('')
+const memberSuggestions = ref([])
+const volunteerSuggestions = ref([])
+const suggest = (names, query) => names.filter(n => n.toLowerCase().includes(query.toLowerCase()))
+const filterMemberSuggestions = (event) => { memberSuggestions.value = suggest(memberNames.value, event.query) }
+const filterVolunteerSuggestions = (event) => { volunteerSuggestions.value = suggest(volunteerNames.value, event.query) }
+const onMemberSelect = (event) => { selectedMember.value = event.value }
+const onVolunteerSelect = (event) => { selectedVolunteer.value = event.value }
+watch(memberInput, (val) => { if (!val) selectedMember.value = '' })
+watch(volunteerInput, (val) => { if (!val) selectedVolunteer.value = '' })
+
+// Counts what the clear button can reset. The date range is scope, not a
+// filter, so it never counts and clearing never touches it.
+const activeFilterCount = computed(() => rowFilterCount.value + (selectedVillage.value ? 1 : 0))
+
+const totalFetched = computed(() => Array.isArray(friends.value) ? friends.value.length : 0)
+const showingCount = computed(() => `Showing ${filteredRows.value.length} of ${totalFetched.value}`)
+
+function clearFilters () {
+  clearAll()
+  memberInput.value = ''
+  volunteerInput.value = ''
+  selectedVillage.value = null
+}
+
+// The window (and the Hub village) is the only server-side narrowing, so
+// moving it refetches.
+watch([windowStart, windowEnd], () => { fetchRows() })
+watch(selectedVillage, () => {
+  friends.value = null
+  fetchRows()
+})
+
+onMounted(() => { fetchRows() })
 
 const hasActivatedOnce = ref(false)
 const villageIdAtDeactivation = ref(null)
 
 const { pause: pauseVillageWatch, resume: resumeVillageWatch } = watch(
   () => route.params.villageId,
-  () => {
-    if (isMetaMode.value) return
-    dateStart.value = thirtyDaysAgo()
+  (newVillageId) => {
+    // Leaving for a route without a village (or the Hub list) has nothing new
+    // to load here.
+    if (!newVillageId) return
+    // Names from the previous village mean nothing in this one.
+    clearFilters()
     friends.value = null
-    fetchFriends()
+    fetchRows()
   }
 )
 
@@ -110,47 +155,14 @@ onActivated(() => {
     hasActivatedOnce.value = true
     return
   }
-  const villageChanged = route.params.villageId !== villageIdAtDeactivation.value
-  if (villageChanged) return // watch will fire and handle the fetch
-  if (!isMetaMode.value) fetchFriends()
+  if (route.params.villageId !== villageIdAtDeactivation.value) return // the watch handles it
+  fetchRows()
 })
-
-onMounted(() => {
-  if (!isMetaMode.value && hasFilter.value) fetchFriends()
-})
-
-function formatDateParam(date) {
-  const d = new Date(date)
-  const yyyy = d.getFullYear()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
-
-function onSearch() {
-  if (hasFilter.value) fetchFriends()
-}
-
-function onClear() {
-  selectedVillage.value = null
-  volunteerName.value = ''
-  memberName.value = ''
-  dateStart.value = null
-  dateEnd.value = null
-  selectedContactType.value = null
-  selectedActivityType.value = null
-  friends.value = null
-}
 
 function getContactTypeSeverity(type) {
   if (type === 'In-Person') return 'success'
   if (type === 'Phone') return 'info'
   return 'secondary'
-}
-
-function personName(person) {
-  if (!person) return '—'
-  return person.personId ? person.fullName : (person.rawName || '—')
 }
 
 function isUnresolved(person) {
@@ -161,8 +173,7 @@ const sortField = ref('visitDate')
 const sortOrder = ref(-1)
 
 const sortedFriends = computed(() => {
-  if (!Array.isArray(friends.value)) return []
-  return [...friends.value].sort((a, b) => {
+  return [...filteredRows.value].sort((a, b) => {
     let aVal, bVal
     if (sortField.value === 'memberName') {
       aVal = personName(a.member)
@@ -170,6 +181,9 @@ const sortedFriends = computed(() => {
     } else if (sortField.value === 'volunteerName') {
       aVal = personName(a.volunteer)
       bVal = personName(b.volunteer)
+    } else if (sortField.value === 'memberVillage') {
+      aVal = a.member?.villageName ?? ''
+      bVal = b.member?.villageName ?? ''
     } else {
       aVal = a[sortField.value] ?? ''
       bVal = b[sortField.value] ?? ''
@@ -189,9 +203,10 @@ const isCreatingSheet = ref(false)
 
 const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
   visitDate: f.visitDate,
-  villageName: f.village?.name ?? '',
   memberName: personName(f.member),
+  memberVillage: f.member?.villageName ?? '',
   volunteerName: personName(f.volunteer),
+  volunteerVillage: f.volunteer?.villageName ?? '',
   contactType: f.contactType ?? '',
   activityTypes: (f.activityTypes ?? []).join('; '),
   timeSpentMinutes: f.timeSpentMinutes,
@@ -203,9 +218,10 @@ const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
 
 const columnsForCsv = computed(() => [
   { header: 'Visit Date', key: 'visitDate' },
-  ...(isMetaMode.value ? [{ header: 'Village', key: 'villageName' }] : []),
   { header: 'Member', key: 'memberName' },
+  { header: 'Member Village', key: 'memberVillage' },
   { header: 'Volunteer', key: 'volunteerName' },
+  { header: 'Volunteer Village', key: 'volunteerVillage' },
   { header: 'Contact Type', key: 'contactType' },
   { header: 'Activities', key: 'activityTypes' },
   { header: 'Time (minutes)', key: 'timeSpentMinutes' },
@@ -264,101 +280,127 @@ function toggleNotes(event, friendId) {
 </script>
 
 <template>
-  <div class="friend-list">
-    <div class="list-header">
-      <h2>Friends</h2>
-      <span v-if="friends !== null && !isLoading" class="result-count">
-        {{ friends.length }} {{ friends.length === 1 ? 'record' : 'records' }}
-      </span>
-    </div>
-
-    <div class="filter-bar">
-      <button class="filters-toggle" @click="filtersCollapsed = !filtersCollapsed">
-        Filters <span :class="['pi', filtersCollapsed ? 'pi-chevron-down' : 'pi-chevron-up']" />
-      </button>
-    </div>
-
-    <div v-if="!filtersCollapsed" class="filter-panel">
-      <div class="filter-row">
-        <div v-if="isMetaMode" class="search-box">
-          <label>Village:</label>
-          <Select
-            v-model="selectedVillage"
-            :options="allVillages ?? []"
-            optionLabel="name"
-            placeholder="All villages"
-            showClear
-          />
-        </div>
-        <div class="search-box">
-          <label>Member:</label>
-          <InputText
-            v-model="memberName"
-            placeholder="Member name"
-            @keyup.enter="onSearch"
-          />
-        </div>
-        <div class="search-box">
-          <label>Volunteer:</label>
-          <InputText
-            v-model="volunteerName"
-            placeholder="Volunteer name"
-            @keyup.enter="onSearch"
-          />
-        </div>
-        <div class="search-box">
-          <label>Date from:</label>
-          <DatePicker
-            v-model="dateStart"
-            placeholder="Date from"
-            dateFormat="yy-mm-dd"
-            showButtonBar
-          />
-        </div>
-        <div class="search-box">
-          <label>Date to:</label>
-          <DatePicker
-            v-model="dateEnd"
-            placeholder="Date to"
-            dateFormat="yy-mm-dd"
-            showButtonBar
-          />
-        </div>
-        <div class="search-box">
-          <label>Contact type:</label>
-          <Select
-            v-model="selectedContactType"
-            :options="contactTypeOptions"
-            placeholder="All"
-            showClear
-          />
-        </div>
-        <div class="search-box">
-          <label>Activity type:</label>
-          <Select
-            v-model="selectedActivityType"
-            :options="activityTypeOptions"
-            placeholder="All"
-            showClear
-          />
-        </div>
+  <div class="friend-list" :class="{ meta: isMetaMode }">
+    <div class="header-row">
+      <div class="title-group">
+        <h1>Friends</h1>
       </div>
-      <div class="filter-actions">
-        <Button label="Search" icon="pi pi-search" :disabled="!hasFilter" @click="onSearch" />
-        <Button label="Clear" icon="pi pi-times" severity="secondary" :disabled="!hasFilter" @click="onClear" />
+      <div v-if="isMetaMode" class="header-actions">
+        <ExportButton
+          :disabled="isLoading || isCreatingSheet"
+          @download="handleDownloadCsv"
+          @export="handleCreateSheet"
+        />
       </div>
     </div>
 
-    <div v-if="friends === null && !isLoading" class="empty-prompt">
-      Enter at least one filter to search for Friends records.
+    <!-- Village list: one inline row, as on the village service request list. -->
+    <div v-if="!isMetaMode" class="filter-row">
+      <AutoComplete v-model="memberInput" :suggestions="memberSuggestions" placeholder="Member" show-clear force-selection fluid @complete="filterMemberSuggestions" @item-select="onMemberSelect" />
+      <AutoComplete v-model="volunteerInput" :suggestions="volunteerSuggestions" placeholder="Volunteer" show-clear force-selection fluid @complete="filterVolunteerSuggestions" @item-select="onVolunteerSelect" />
+      <MultiSelect v-model="selectedContactTypes" :options="contactTypeOptions" placeholder="Contact type" :max-selected-labels="3" selected-items-label="{0} contact types" :show-toggle-all="false" show-clear />
+      <MultiSelect v-model="selectedActivities" :options="activityTypeOptions" placeholder="Activity" :max-selected-labels="2" selected-items-label="{0} activities" :show-toggle-all="false" show-clear />
+      <Button v-if="activeFilterCount > 0" icon="pi pi-times" text rounded v-tooltip="'Clear filters'" aria-label="Clear filters" @click="clearFilters" />
+      <span v-if="hasLoadedOnce" class="showing-count">{{ showingCount }}</span>
     </div>
 
-    <div v-if="isLoading" class="loading-prompt">
-      Loading…
+    <!-- Hub list: collapsible labeled panel, as on the Hub service request list. -->
+    <div v-else class="filter-section">
+      <div class="filters-container">
+        <div class="filters-header">
+          <Button
+            type="button"
+            class="filters-btn"
+            outlined
+            :aria-expanded="!filtersCollapsed"
+            @click="filtersCollapsed = !filtersCollapsed"
+          >
+            <i class="pi pi-filter" aria-hidden="true" />
+            <span class="filters-btn-label">Filters</span>
+            <Badge v-if="activeFilterCount > 0" :value="activeFilterCount" />
+            <i class="pi pi-chevron-down filters-chevron" :class="{ collapsed: filtersCollapsed }" aria-hidden="true" />
+          </Button>
+          <span v-if="friends" class="filter-count-tag">
+            {{ filteredRows.length }} of {{ totalFetched }} {{ totalFetched === 1 ? 'record' : 'records' }}
+            <span
+              v-if="activeFilterCount > 0"
+              role="button"
+              class="clear-filters-icon"
+              @click.prevent="clearFilters()"
+              @keydown.enter.prevent="clearFilters()"
+              @keydown.space.prevent="clearFilters()"
+              tabindex="0"
+              title="Clear all filters"
+            >
+              ✕
+            </span>
+          </span>
+        </div>
+
+        <div v-if="!filtersCollapsed" class="filters-content">
+          <div class="search-box">
+            <label>Village:</label>
+            <Select
+              v-model="selectedVillage"
+              :options="(allVillages ?? []).map(v => v.name)"
+              placeholder="All villages"
+              show-clear
+            />
+          </div>
+          <div class="search-box">
+            <label>Member:</label>
+            <Select
+              v-model="memberChoice"
+              :options="memberNames"
+              placeholder="All members"
+              show-clear
+              filter
+              filter-match-mode="contains"
+              filter-placeholder="Type to find a member"
+              reset-filter-on-hide
+              auto-filter-focus
+            />
+          </div>
+          <div class="search-box">
+            <label>Volunteer:</label>
+            <Select
+              v-model="volunteerChoice"
+              :options="volunteerNames"
+              placeholder="All volunteers"
+              show-clear
+              filter
+              filter-match-mode="contains"
+              filter-placeholder="Type to find a volunteer"
+              reset-filter-on-hide
+              auto-filter-focus
+            />
+          </div>
+          <div class="search-box">
+            <label>Contact type:</label>
+            <MultiSelect v-model="selectedContactTypes" :options="contactTypeOptions" placeholder="All contact types" :max-selected-labels="3" selected-items-label="{0} contact types" :show-toggle-all="false" show-clear />
+          </div>
+          <div class="search-box">
+            <label>Activity:</label>
+            <MultiSelect v-model="selectedActivities" :options="activityTypeOptions" placeholder="All activities" :max-selected-labels="2" selected-items-label="{0} activities" :show-toggle-all="false" show-clear />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <DateRangeRow v-model:start="windowStart" v-model:end="windowEnd" />
+
+    <div v-if="isLoading && !hasLoadedOnce" class="list-state">
+      <p>Loading Friends records…</p>
+    </div>
+    <div v-else-if="error && !hasLoadedOnce" class="list-state">
+      <p>Unable to load Friends records. Please try again.</p>
+    </div>
+    <div v-else-if="hasLoadedOnce && !sortedFriends.length" class="list-state">
+      <p>No Friends records found</p>
     </div>
 
     <!-- Mobile card view -->
-    <div v-if="friends !== null && !isLoading" class="friend-cards mobile-only">
+    <div v-if="hasLoadedOnce && sortedFriends.length" class="friend-cards mobile-only">
       <div v-for="f in sortedFriends" :key="f.friendId" class="friend-card">
         <div class="card-row">
           <span class="label">Date:</span>
@@ -366,12 +408,18 @@ function toggleNotes(event, friendId) {
         </div>
         <div v-if="isMetaMode" class="card-row">
           <span class="label">Village:</span>
-          <span>{{ f.village?.name ?? '—' }}</span>
+          <span>{{ f.member?.villageName ?? '—' }}</span>
         </div>
         <div class="card-row">
           <span class="label">Member:</span>
           <span class="person-cell">
             {{ personName(f.member) }}
+            <Tag
+              v-if="memberVillageTag(f.member, contextVillageId)"
+              :value="memberVillageTag(f.member, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(f.member)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -383,6 +431,12 @@ function toggleNotes(event, friendId) {
           <span class="label">Volunteer:</span>
           <span class="person-cell">
             {{ personName(f.volunteer) }}
+            <Tag
+              v-if="volunteerVillageTag(f.volunteer, f.member, contextVillageId)"
+              :value="volunteerVillageTag(f.volunteer, f.member, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(f.volunteer)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -429,11 +483,10 @@ function toggleNotes(event, friendId) {
 
     <!-- Desktop table view -->
     <DataTable
-      v-if="friends !== null && !isLoading"
+      v-if="hasLoadedOnce && sortedFriends.length"
       :value="sortedFriends"
       class="friend-table desktop-only"
       row-hover
-      stripedRows
       paginator
       :rows="pageRows"
       :sortField="sortField"
@@ -444,6 +497,7 @@ function toggleNotes(event, friendId) {
       <template #paginatorcontainer="footer">
         <TableFooter v-bind="footer" v-model="pageRows">
           <ExportButton
+            v-if="!isMetaMode"
             :disabled="isLoading || isCreatingSheet"
             @download="handleDownloadCsv"
             @export="handleCreateSheet"
@@ -453,9 +507,9 @@ function toggleNotes(event, friendId) {
 
       <Column field="visitDate" header="Visit Date" sortable style="width: 10%" />
 
-      <Column v-if="isMetaMode" header="Village" style="width: 12%">
+      <Column v-if="isMetaMode" header="Village" sortable sortField="memberVillage" style="width: 12%">
         <template #body="{ data }">
-          {{ data.village?.name ?? '—' }}
+          {{ data.member?.villageName ?? '—' }}
         </template>
       </Column>
 
@@ -463,6 +517,12 @@ function toggleNotes(event, friendId) {
         <template #body="{ data }">
           <span class="person-cell">
             {{ personName(data.member) }}
+            <Tag
+              v-if="memberVillageTag(data.member, contextVillageId)"
+              :value="memberVillageTag(data.member, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(data.member)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -476,6 +536,12 @@ function toggleNotes(event, friendId) {
         <template #body="{ data }">
           <span class="person-cell">
             {{ personName(data.volunteer) }}
+            <Tag
+              v-if="volunteerVillageTag(data.volunteer, data.member, contextVillageId)"
+              :value="volunteerVillageTag(data.volunteer, data.member, contextVillageId)"
+              severity="secondary"
+              class="village-tag"
+            />
             <i
               v-if="isUnresolved(data.volunteer)"
               class="pi pi-exclamation-triangle unresolved-icon"
@@ -533,86 +599,37 @@ function toggleNotes(event, friendId) {
 </template>
 
 <style scoped>
-.friend-list {
-  padding: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
+.friend-list { padding: 2rem; }
+.header-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
+.title-group { display: flex; flex-direction: column; gap: 0.25rem; }
+h1 { margin: 0; color: var(--color-text-primary); }
+.header-actions { display: flex; align-items: center; gap: 1rem; }
 
-.list-header {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
+/* Village list: matches VillageServiceRequestList. */
+.filter-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 2rem; }
+.showing-count { color: var(--color-text-dim); font-size: 0.875rem; margin-left: auto; }
 
-.list-header h2 {
-  margin: 0;
-}
+/* Hub list: matches MetaServiceRequestList. */
+.friend-list.meta .header-row { margin-bottom: 0.5rem; }
+.friend-list.meta h1 { margin: 1rem 0 0 0; }
+.filter-section { margin-bottom: 1.5rem; padding: 1rem 0; border-bottom: 1px solid var(--color-border-default); width: 100%; display: flex; flex-direction: column; gap: 1rem; }
+.filters-container { display: flex; flex-direction: column; gap: 0.75rem; }
+.filters-header { display: flex; align-items: center; gap: 0.75rem; }
+.filters-btn-label { font-weight: 700; }
+.filters-chevron { font-size: 0.75rem; transition: transform 0.2s ease; }
+.filters-chevron.collapsed { transform: rotate(-90deg); }
+.filter-count-tag { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem; background-color: var(--color-background-subtle); border: 1px solid var(--color-border-default); border-radius: 12px; font-size: 0.875rem; color: var(--color-text-primary); font-weight: 500; white-space: nowrap; }
+.clear-filters-icon { display: inline-flex; align-items: center; justify-content: center; margin-left: 0.5rem; cursor: pointer; color: var(--color-text-dim); font-size: 0.75rem; font-weight: bold; line-height: 1; transition: color 0.2s ease; }
+.clear-filters-icon:hover { color: var(--color-text-primary); }
+.filters-content { display: flex; gap: 0.75rem 1.25rem; flex-wrap: wrap; align-items: flex-start; padding: 1rem; background-color: var(--color-background-light); border: 1px solid var(--color-border-default); border-radius: 4px; }
+.filters-content .search-box { display: flex; flex-direction: column; gap: 0.5rem; min-width: 160px; }
+.filters-content .search-box label { font-weight: 500; color: var(--color-text-primary); font-size: 0.9rem; }
 
-.result-count {
-  color: var(--color-text-dim);
-  font-size: 0.9rem;
-}
-
-.filter-bar {
-  display: flex;
-  align-items: center;
-}
-
-.filters-toggle {
-  background: none;
-  border: 1px solid var(--color-border-default);
-  border-radius: 4px;
-  padding: 0.35rem 0.75rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.9rem;
-}
-
-.filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem;
-  border: 1px solid var(--color-border-default);
-  border-radius: 6px;
-  background: var(--color-background-light);
-}
-
-.filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
-.search-box {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  flex: 0 0 auto;
-  width: 200px;
-}
-
-.search-box label {
-  font-weight: 500;
-  color: var(--color-text-primary);
-  font-size: 0.9rem;
-}
-
-.filter-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.empty-prompt,
-.loading-prompt {
-  color: var(--color-text-dim);
-  font-style: italic;
-  padding: 2rem 0;
-}
+/* States and table: match ServiceRequestTable. */
+.list-state { padding: 2rem; text-align: center; color: var(--color-text-dim); }
+.friend-table { box-shadow: var(--box-shadow-card); border: 1px solid var(--color-border-default); }
+.friend-table :deep(.p-datatable-tbody > tr > td) { padding: 0.4rem 0.75rem; }
+.friend-table :deep(.p-datatable-thead > tr > th) { padding: 0.4rem 0.75rem; }
 
 .activity-tags {
   display: flex;
@@ -624,6 +641,11 @@ function toggleNotes(event, friendId) {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+.village-tag {
+  font-size: 0.8rem;
+  flex-shrink: 0;
 }
 
 .unresolved-icon {
@@ -695,10 +717,6 @@ function toggleNotes(event, friendId) {
 
   .mobile-only {
     display: flex;
-  }
-
-  .search-box {
-    width: 100%;
   }
 }
 </style>

@@ -11,6 +11,7 @@ import NotificationHistoryDialog from './NotificationHistoryDialog.vue'
 import ServiceRequestTable from './ServiceRequestTable.vue'
 import { useToast } from 'primevue/usetoast'
 import ExportButton from '../../../components/ExportButton.vue'
+import DateRangeRow from '../../../components/DateRangeRow.vue'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getVillageServiceRequests } from '../api/serviceRequestApi.js'
 import { useServiceRequestFilters } from '../composables/useServiceRequestFilters.js'
@@ -299,15 +300,7 @@ const clearFilters = () => {
       <span v-if="hasLoadedOnce" class="showing-count">{{ showingCount }}</span>
     </div>
 
-    <div class="date-range">
-      <label for="window-start">From</label>
-      <!-- .lazy: commit on change, not per keystroke-segment — typing a
-           year would otherwise fire fetches for values like 0002-… -->
-      <input id="window-start" v-model.lazy="windowStart" type="date" >
-      <label for="window-end">To</label>
-      <input id="window-end" v-model.lazy="windowEnd" type="date" >
-      <small>Leave “To” empty for no upper bound.</small>
-    </div>
+    <DateRangeRow v-model:start="windowStart" v-model:end="windowEnd" />
 
     <ServiceRequestTable v-bind="tableProps" @row-click="onRowClick">
       <template #paginator-extra><ExportButton :disabled="isLoading || isCreatingSheet" @download="handleDownloadCsv" @export="handleCreateSheet" /></template>
@@ -337,10 +330,6 @@ h1 { margin: 0; color: var(--color-text-primary); }
 @media (max-width: 768px) {
   .service-request-list { padding: 1rem; }
 }
-.date-range { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.date-range label { color: var(--color-text-dim); font-size: 0.9rem; }
-.date-range input[type="date"] { padding: 0.4rem 0.5rem; border: 1px solid var(--p-inputtext-border-color, #ccc); border-radius: 4px; background: var(--p-inputtext-background, transparent); color: inherit; }
-.date-range small { color: var(--color-text-dim); }
 .showing-count { color: var(--color-text-dim); font-size: 0.875rem; margin-left: auto; }
 .bell-wrapper { position: relative; display: inline-flex; }
 .bell-alert-icon { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; background: #ff9800; color: #fff; border-radius: 50%; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; line-height: 1; }

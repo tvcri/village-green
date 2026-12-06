@@ -143,7 +143,7 @@ const navigateTo = (section) => {
       <Button label="Volunteers" @click="navigateTo('volunteers')" />
       <Button label="Service Requests" @click="navigateTo('service-requests')" />
       <Button label="Metrics" @click="navigateTo('metrics')" />
-      <!-- <Button label="Friends" @click="navigateTo('friends')" /> -->
+      <Button label="Friends" @click="navigateTo('friends')" />
     </div>
 
     <div class="charts-section">
