@@ -1,20 +1,17 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/vue'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/vue'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import PrimeVue from 'primevue/config'
 import Tooltip from 'primevue/tooltip'
 import MetricsPeopleTable from './MetricsPeopleTable.vue'
 import * as csvUtils from '../../../shared/lib/csvUtils.js'
 
-const KINGSPORT = { personId: '7', fullName: 'Kingsport, Kay', villageId: '3', villageName: 'Kingsport' }
-const LOCAL = { personId: '8', fullName: 'Local, Lou', villageId: '1', villageName: 'Testville' }
-
 // Both programs; Birch has no service requests, Cole no Friendly Calls & Visits.
 const ROWS = [
-  { personId: '1', fullName: 'Arden, Ann', completed: 5, friendsCount: 3, timeSpentMinutes: 90, othersCount: 2, others: [KINGSPORT, LOCAL] },
-  { personId: '2', fullName: 'Birch, Bo', completed: null, friendsCount: 6, timeSpentMinutes: 2490, othersCount: 1, others: [LOCAL] },
-  { personId: '3', fullName: 'Cole, Cy', completed: 12, friendsCount: null, timeSpentMinutes: null, othersCount: null, others: [] },
-  { personId: '4', fullName: 'Dale, Di', completed: 3, friendsCount: 1, timeSpentMinutes: 0, othersCount: 0, others: [] },
+  { personId: '1', fullName: 'Arden, Ann', completed: 5, friendsCount: 3, timeSpentMinutes: 90, othersCount: 2 },
+  { personId: '2', fullName: 'Birch, Bo', completed: null, friendsCount: 6, timeSpentMinutes: 2490, othersCount: 1 },
+  { personId: '3', fullName: 'Cole, Cy', completed: 12, friendsCount: null, timeSpentMinutes: null, othersCount: null },
+  { personId: '4', fullName: 'Dale, Di', completed: 3, friendsCount: 1, timeSpentMinutes: 0, othersCount: 0 },
 ]
 
 function mountTable (props = {}) {
@@ -24,7 +21,6 @@ function mountTable (props = {}) {
       rows: ROWS,
       showServiceRequests: true,
       showFriends: true,
-      contextVillageId: '1',
       csvFilename: 'testville-members-2026-01-01-2026-12-31.csv',
       ...props,
     },
@@ -32,7 +28,7 @@ function mountTable (props = {}) {
   })
 }
 
-const column = (container, cls) => [...container.querySelectorAll(`tbody tr:not(.p-datatable-row-expansion) td.${cls}`)]
+const column = (container, cls) => [...container.querySelectorAll(`tbody tr td.${cls}`)]
   .map(td => td.textContent.trim())
 
 describe('MetricsPeopleTable', () => {
@@ -74,7 +70,6 @@ describe('MetricsPeopleTable', () => {
     expect(screen.queryByText('Friendly Calls & Visits')).toBeNull()
     expect(screen.queryByText('Contacts')).toBeNull()
     expect(column(second.container, 'col-time')).toEqual([])
-    expect(second.container.querySelector('.p-datatable-row-toggle-button, .others-toggle')).toBeNull()
   })
 
   it('shows — for a program the person has no activity in, and time as h and m', () => {
@@ -107,25 +102,10 @@ describe('MetricsPeopleTable', () => {
     await waitFor(() => expect(column(container, 'col-others')).toEqual(['0', '1', '2', '—']))
   })
 
-  it('expands a row to list the other side, tagging only people from another village', async () => {
+  it('lists nobody from the other side: no row expander', () => {
     const { container } = mountTable()
-    expect(screen.queryByText('Kingsport, Kay')).toBeNull()
-    await fireEvent.click(screen.getByRole('button', { name: 'Show volunteers for Arden, Ann' }))
-    const expansion = await waitFor(() => {
-      const el = container.querySelector('.p-datatable-row-expansion')
-      expect(el).toBeTruthy()
-      return el
-    })
-    expect(within(expansion).getByText('Kingsport, Kay')).toBeTruthy()
-    expect(within(expansion).getByText('Local, Lou')).toBeTruthy()
-    const tags = [...expansion.querySelectorAll('.village-tag')].map(t => t.textContent.trim())
-    expect(tags).toEqual(['Kingsport'])
-  })
-
-  it('offers no expander for a person with nobody to list', () => {
-    mountTable()
-    expect(screen.queryByRole('button', { name: /for Cole, Cy/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /for Dale, Di/ })).toBeNull()
+    expect(container.querySelector('.p-datatable-row-toggle-button, .p-datatable-row-expansion')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^(Show|Hide) / })).toBeNull()
   })
 
   it('shows no download button without a csvFilename', () => {

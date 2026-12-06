@@ -102,7 +102,6 @@ export function mergePeople (kind, srRows, friendRows) {
         friendsCount: null,
         timeSpentMinutes: null,
         othersCount: null,
-        others: [],
       })
     }
     return byId.get(id)
@@ -110,12 +109,10 @@ export function mergePeople (kind, srRows, friendRows) {
   for (const r of srRows ?? []) rowFor(r).completed = r.count
   for (const r of friendRows ?? []) {
     const row = rowFor(r)
-    const others = (r[keys.others] ?? []).map(({ personId, fullName, villageId, villageName }) => ({ personId, fullName, villageId, villageName }))
     Object.assign(row, {
       friendsCount: r[keys.friendsCount],
       timeSpentMinutes: r.timeSpentMinutes,
-      othersCount: others.length,
-      others,
+      othersCount: (r[keys.others] ?? []).length,
     })
   }
   return [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName))

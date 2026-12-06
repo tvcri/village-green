@@ -683,7 +683,6 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
             :rows="memberPeople"
             :showServiceRequests="hasSr"
             :showFriends="hasFriends"
-            :contextVillageId="villageId"
             :csvFilename="memberCsvName"
           />
         </section>
@@ -695,7 +694,6 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
             :rows="volunteerPeople"
             :showServiceRequests="hasSr"
             :showFriends="hasFriends"
-            :contextVillageId="villageId"
             :csvFilename="volunteerCsvName"
           />
         </section>
