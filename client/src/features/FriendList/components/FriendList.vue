@@ -7,6 +7,7 @@ import AutoComplete from 'primevue/autocomplete'
 import Badge from 'primevue/badge'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
@@ -75,7 +76,7 @@ const {
 })
 
 const {
-  selectedMember, selectedVolunteer, selectedContactType, selectedActivity,
+  selectedMember, selectedVolunteer, selectedContactTypes, selectedActivities,
   memberNames, volunteerNames, filteredRows,
   activeFilterCount: rowFilterCount, clearAll
 } = useFriendFilters(friends)
@@ -88,8 +89,6 @@ const nullable = (r) => computed({
 })
 const memberChoice = nullable(selectedMember)
 const volunteerChoice = nullable(selectedVolunteer)
-const contactTypeChoice = nullable(selectedContactType)
-const activityChoice = nullable(selectedActivity)
 
 // Village list: AutoComplete inputs, applied on select only; clearing the
 // input clears the applied filter.
@@ -299,8 +298,8 @@ function toggleNotes(event, friendId) {
     <div v-if="!isMetaMode" class="filter-row">
       <AutoComplete v-model="memberInput" :suggestions="memberSuggestions" placeholder="Member" show-clear force-selection fluid @complete="filterMemberSuggestions" @item-select="onMemberSelect" />
       <AutoComplete v-model="volunteerInput" :suggestions="volunteerSuggestions" placeholder="Volunteer" show-clear force-selection fluid @complete="filterVolunteerSuggestions" @item-select="onVolunteerSelect" />
-      <Select v-model="contactTypeChoice" :options="contactTypeOptions" placeholder="Contact type" show-clear />
-      <Select v-model="activityChoice" :options="activityTypeOptions" placeholder="Activity" show-clear />
+      <MultiSelect v-model="selectedContactTypes" :options="contactTypeOptions" placeholder="Contact type" :max-selected-labels="3" selected-items-label="{0} contact types" :show-toggle-all="false" show-clear />
+      <MultiSelect v-model="selectedActivities" :options="activityTypeOptions" placeholder="Activity" :max-selected-labels="2" selected-items-label="{0} activities" :show-toggle-all="false" show-clear />
       <Button v-if="activeFilterCount > 0" icon="pi pi-times" text rounded v-tooltip="'Clear filters'" aria-label="Clear filters" @click="clearFilters" />
       <span v-if="hasLoadedOnce" class="showing-count">{{ showingCount }}</span>
     </div>
@@ -378,11 +377,11 @@ function toggleNotes(event, friendId) {
           </div>
           <div class="search-box">
             <label>Contact type:</label>
-            <Select v-model="contactTypeChoice" :options="contactTypeOptions" placeholder="All contact types" show-clear />
+            <MultiSelect v-model="selectedContactTypes" :options="contactTypeOptions" placeholder="All contact types" :max-selected-labels="3" selected-items-label="{0} contact types" :show-toggle-all="false" show-clear />
           </div>
           <div class="search-box">
             <label>Activity:</label>
-            <Select v-model="activityChoice" :options="activityTypeOptions" placeholder="All activities" show-clear />
+            <MultiSelect v-model="selectedActivities" :options="activityTypeOptions" placeholder="All activities" :max-selected-labels="2" selected-items-label="{0} activities" :show-toggle-all="false" show-clear />
           </div>
         </div>
       </div>

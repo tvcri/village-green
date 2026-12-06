@@ -12,14 +12,15 @@ const sortedUniqueNames = (rows, key) =>
 
 /**
  * Client-side filtering for the Friends lists, on the model of
- * useServiceRequestFilters. Every filter is '' when unset.
+ * useServiceRequestFilters. Name filters are '' when unset; the multi-selects
+ * are [] when unset and match a row having any chosen value.
  * @param {import('vue').Ref<Array|null>} rows source rows (null while loading)
  */
 export function useFriendFilters (rows) {
   const selectedMember = ref('')
   const selectedVolunteer = ref('')
-  const selectedContactType = ref('')
-  const selectedActivity = ref('')
+  const selectedContactTypes = ref([])
+  const selectedActivities = ref([])
 
   const safeRows = computed(() => Array.isArray(rows.value) ? rows.value : [])
 
@@ -29,25 +30,28 @@ export function useFriendFilters (rows) {
   const matches = (r) => {
     if (selectedMember.value && personName(r.member) !== selectedMember.value) return false
     if (selectedVolunteer.value && personName(r.volunteer) !== selectedVolunteer.value) return false
-    if (selectedContactType.value && r.contactType !== selectedContactType.value) return false
-    if (selectedActivity.value && !(r.activityTypes ?? []).includes(selectedActivity.value)) return false
+    if (selectedContactTypes.value.length && !selectedContactTypes.value.includes(r.contactType)) return false
+    if (selectedActivities.value.length &&
+        !(r.activityTypes ?? []).some(a => selectedActivities.value.includes(a))) return false
     return true
   }
 
   const filteredRows = computed(() => safeRows.value.filter(matches))
 
+  // Each control counts once, however many values a multi-select holds.
   const activeFilterCount = computed(() =>
-    [selectedMember, selectedVolunteer, selectedContactType, selectedActivity].filter(r => r.value).length)
+    [selectedMember, selectedVolunteer].filter(r => r.value).length +
+    [selectedContactTypes, selectedActivities].filter(r => r.value.length).length)
 
   const clearAll = () => {
     selectedMember.value = ''
     selectedVolunteer.value = ''
-    selectedContactType.value = ''
-    selectedActivity.value = ''
+    selectedContactTypes.value = []
+    selectedActivities.value = []
   }
 
   return {
-    selectedMember, selectedVolunteer, selectedContactType, selectedActivity,
+    selectedMember, selectedVolunteer, selectedContactTypes, selectedActivities,
     memberNames, volunteerNames,
     filteredRows, activeFilterCount, clearAll
   }

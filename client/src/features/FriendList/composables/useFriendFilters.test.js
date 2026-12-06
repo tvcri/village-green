@@ -33,28 +33,36 @@ describe('useFriendFilters', () => {
     expect(f.volunteerNames.value).toEqual(['Brown, Bob', 'J Doe'])
   })
 
-  it('filters by member, volunteer, contact type and activity', () => {
+  it('filters by member and volunteer', () => {
     const f = useFriendFilters(rows)
     f.selectedMember.value = 'Jones, Ann'
     expect(ids(f)).toEqual(['b'])
     f.selectedMember.value = ''
     f.selectedVolunteer.value = 'J Doe'
     expect(ids(f)).toEqual(['c'])
-    f.selectedVolunteer.value = ''
-    f.selectedContactType.value = 'Phone'
-    expect(ids(f)).toEqual(['a'])
-    f.selectedContactType.value = ''
-    f.selectedActivity.value = 'dining'
-    expect(ids(f)).toEqual(['b'])
   })
 
-  it('counts active filters and clears them all', () => {
+  it('shows rows matching any chosen contact type', () => {
+    const f = useFriendFilters(rows)
+    f.selectedContactTypes.value = ['Phone', 'Virtual']
+    expect(ids(f)).toEqual(['a', 'c'])
+  })
+
+  it('shows rows with any chosen activity', () => {
+    const f = useFriendFilters(rows)
+    f.selectedActivities.value = ['companionship', 'dining']
+    expect(ids(f)).toEqual(['a', 'b'])
+  })
+
+  it('counts each multi-select once and clears them all', () => {
     const f = useFriendFilters(rows)
     f.selectedMember.value = 'Jones, Ann'
-    f.selectedActivity.value = 'dining'
-    expect(f.activeFilterCount.value).toBe(2)
+    f.selectedContactTypes.value = ['Phone', 'In-Person']
+    f.selectedActivities.value = ['dining']
+    expect(f.activeFilterCount.value).toBe(3)
     f.clearAll()
     expect(f.activeFilterCount.value).toBe(0)
+    expect(f.selectedContactTypes.value).toEqual([])
     expect(ids(f)).toEqual(['a', 'b', 'c'])
   })
 
