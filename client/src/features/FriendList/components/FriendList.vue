@@ -15,7 +15,7 @@ import { useToast } from 'primevue/usetoast'
 import ExportButton from '../../../components/ExportButton.vue'
 import TableFooter from '../../../components/TableFooter.vue'
 import { getFriends } from '../api/friendApi.js'
-import { villageTagFor } from '../lib/villageTag.js'
+import { memberVillageTag, volunteerVillageTag } from '../lib/villageTag.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
@@ -28,8 +28,8 @@ let toast = null
 onMounted(() => { toast = useToast() })
 
 const isMetaMode = computed(() => !route.params.villageId)
-// The village whose list this is, for the village tags on names from other
-// villages. null in the Hub list, where every name with a village is tagged.
+// The village whose list this is, for the village tags (lib/villageTag.js).
+// null in the Hub list, where the Village column shows the member's village.
 const contextVillageId = computed(() => (isMetaMode.value ? null : String(route.params.villageId)))
 
 useScrollRestore(
@@ -174,6 +174,9 @@ const sortedFriends = computed(() => {
     } else if (sortField.value === 'volunteerName') {
       aVal = personName(a.volunteer)
       bVal = personName(b.volunteer)
+    } else if (sortField.value === 'memberVillage') {
+      aVal = a.member?.villageName ?? ''
+      bVal = b.member?.villageName ?? ''
     } else {
       aVal = a[sortField.value] ?? ''
       bVal = b[sortField.value] ?? ''
@@ -370,13 +373,17 @@ function toggleNotes(event, friendId) {
           <span class="label">Date:</span>
           <span>{{ f.visitDate }}</span>
         </div>
+        <div v-if="isMetaMode" class="card-row">
+          <span class="label">Village:</span>
+          <span>{{ f.member?.villageName ?? '—' }}</span>
+        </div>
         <div class="card-row">
           <span class="label">Member:</span>
           <span class="person-cell">
             {{ personName(f.member) }}
             <Tag
-              v-if="villageTagFor(f.member, contextVillageId)"
-              :value="villageTagFor(f.member, contextVillageId)"
+              v-if="memberVillageTag(f.member, contextVillageId)"
+              :value="memberVillageTag(f.member, contextVillageId)"
               severity="secondary"
               class="village-tag"
             />
@@ -392,8 +399,8 @@ function toggleNotes(event, friendId) {
           <span class="person-cell">
             {{ personName(f.volunteer) }}
             <Tag
-              v-if="villageTagFor(f.volunteer, contextVillageId)"
-              :value="villageTagFor(f.volunteer, contextVillageId)"
+              v-if="volunteerVillageTag(f.volunteer, f.member, contextVillageId)"
+              :value="volunteerVillageTag(f.volunteer, f.member, contextVillageId)"
               severity="secondary"
               class="village-tag"
             />
@@ -467,13 +474,19 @@ function toggleNotes(event, friendId) {
 
       <Column field="visitDate" header="Visit Date" sortable style="width: 10%" />
 
+      <Column v-if="isMetaMode" header="Village" sortable sortField="memberVillage" style="width: 12%">
+        <template #body="{ data }">
+          {{ data.member?.villageName ?? '—' }}
+        </template>
+      </Column>
+
       <Column header="Member" sortable sortField="memberName" style="width: 14%">
         <template #body="{ data }">
           <span class="person-cell">
             {{ personName(data.member) }}
             <Tag
-              v-if="villageTagFor(data.member, contextVillageId)"
-              :value="villageTagFor(data.member, contextVillageId)"
+              v-if="memberVillageTag(data.member, contextVillageId)"
+              :value="memberVillageTag(data.member, contextVillageId)"
               severity="secondary"
               class="village-tag"
             />
@@ -491,8 +504,8 @@ function toggleNotes(event, friendId) {
           <span class="person-cell">
             {{ personName(data.volunteer) }}
             <Tag
-              v-if="villageTagFor(data.volunteer, contextVillageId)"
-              :value="villageTagFor(data.volunteer, contextVillageId)"
+              v-if="volunteerVillageTag(data.volunteer, data.member, contextVillageId)"
+              :value="volunteerVillageTag(data.volunteer, data.member, contextVillageId)"
               severity="secondary"
               class="village-tag"
             />
