@@ -222,8 +222,8 @@ const PEOPLE_LABELS = {
   volunteer: { title: 'By volunteer', name: 'Volunteer', friendsCount: 'Reports' },
 }
 
-const dash = value => (value == null ? '—' : String(value))
-const minutes = value => (value == null ? '—' : formatMinutes(value))
+const dash = value => (value == null ? '·' : String(value))
+const minutes = value => (value == null ? '·' : formatMinutes(value))
 
 // Numeric columns, left to right, each with its program group and width.
 function peopleColumns (kind, { showServiceRequests, showFriends }) {

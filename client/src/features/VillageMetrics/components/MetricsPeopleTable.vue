@@ -29,8 +29,8 @@ const LABELS = {
 }
 const labels = computed(() => LABELS[props.kind])
 
-const dash = value => (value == null ? '—' : String(value))
-const time = value => (value == null ? '—' : formatMinutes(value))
+const dash = value => (value == null ? '·' : String(value))
+const time = value => (value == null ? '·' : formatMinutes(value))
 
 // Exports the complete row set: the PDF is the summary, the CSV is the record.
 function onDownloadCsv () {
@@ -51,7 +51,7 @@ function onDownloadCsv () {
       />
     </div>
     <!-- Sorting relies on PrimeVue's default nullSortOrder (1): an empty value
-         sorts after every number in both directions, so — rows stay last. -->
+         sorts after every number in both directions, so · rows stay last. -->
     <DataTable
       :value="rows"
       dataKey="personId"

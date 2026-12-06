@@ -72,27 +72,27 @@ describe('MetricsPeopleTable', () => {
     expect(column(second.container, 'col-time')).toEqual([])
   })
 
-  it('shows — for a program the person has no activity in, and time as h and m', () => {
+  it('shows · for a program the person has no activity in, and time as h and m', () => {
     const { container } = mountTable()
-    expect(column(container, 'col-completed')).toEqual(['5', '—', '12', '3'])
-    expect(column(container, 'col-friends')).toEqual(['3', '6', '—', '1'])
-    expect(column(container, 'col-time')).toEqual(['1 h 30 m', '41 h 30 m', '—', '0 m'])
+    expect(column(container, 'col-completed')).toEqual(['5', '·', '12', '3'])
+    expect(column(container, 'col-friends')).toEqual(['3', '6', '·', '1'])
+    expect(column(container, 'col-time')).toEqual(['1 h 30 m', '41 h 30 m', '·', '0 m'])
   })
 
-  it('keeps — rows last when Completed sorts ascending and descending', async () => {
+  it('keeps · rows last when Completed sorts ascending and descending', async () => {
     const { container } = mountTable()
     await fireEvent.click(screen.getByText('Completed'))
-    await waitFor(() => expect(column(container, 'col-completed')).toEqual(['3', '5', '12', '—']))
+    await waitFor(() => expect(column(container, 'col-completed')).toEqual(['3', '5', '12', '·']))
     await fireEvent.click(screen.getByText('Completed'))
-    await waitFor(() => expect(column(container, 'col-completed')).toEqual(['12', '5', '3', '—']))
+    await waitFor(() => expect(column(container, 'col-completed')).toEqual(['12', '5', '3', '·']))
   })
 
-  it('keeps — rows last when Time spent sorts either way', async () => {
+  it('keeps · rows last when Time spent sorts either way', async () => {
     const { container } = mountTable()
     await fireEvent.click(screen.getByText('Time spent'))
-    await waitFor(() => expect(column(container, 'col-time')).toEqual(['0 m', '1 h 30 m', '41 h 30 m', '—']))
+    await waitFor(() => expect(column(container, 'col-time')).toEqual(['0 m', '1 h 30 m', '41 h 30 m', '·']))
     await fireEvent.click(screen.getByText('Time spent'))
-    await waitFor(() => expect(column(container, 'col-time')).toEqual(['41 h 30 m', '1 h 30 m', '0 m', '—']))
+    await waitFor(() => expect(column(container, 'col-time')).toEqual(['41 h 30 m', '1 h 30 m', '0 m', '·']))
   })
 
   it('shows nobody from the other side: no expander, no count', () => {
@@ -107,7 +107,7 @@ describe('MetricsPeopleTable', () => {
     expect(screen.queryByRole('button', { name: /download csv/i })).toBeNull()
   })
 
-  it('exports one column per number, blank for —, time in minutes', async () => {
+  it('exports one column per number, blank for ·, time in minutes', async () => {
     const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
     mountTable()
     await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))

@@ -82,7 +82,7 @@ export function activityChart (friends, contactType, measure) {
 
 // The People tables: one row per person with activity in either program.
 // Service-request rows arrive with `count` already legs-adjusted. A null cell
-// means no activity in that program (shown as —); a null array means the page
+// means no activity in that program (shown as ·); a null array means the page
 // does not have that program. The two programs' numbers are never combined.
 const PEOPLE_KINDS = {
   member: { friendsCount: 'contacts' },

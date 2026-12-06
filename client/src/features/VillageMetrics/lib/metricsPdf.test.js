@@ -274,7 +274,7 @@ describe('metricsPdf', () => {
     expect(text).toContain('41 h 30 m')
   })
 
-  it('shows a dash where a person has no activity in one program', async () => {
+  it('shows a middle dot where a person has no activity in one program', async () => {
     const pages = await pageTexts(await buildMetricsPdf(report({
       people: {
         members: mergePeople('member', people(1, 'M'), friendPeople(1, 'N', 'member')),
@@ -285,9 +285,9 @@ describe('metricsPdf', () => {
     })))
     const text = allText(pages)
     const m = text.indexOf('M, P00')
-    expect(text.slice(m, m + 4)).toEqual(['M, P00', '1', '—', '—'])
+    expect(text.slice(m, m + 4)).toEqual(['M, P00', '1', '·', '·'])
     const n = text.indexOf('N, P00')
-    expect(text.slice(n, n + 4)).toEqual(['N, P00', '—', '2', '41 h 30 m'])
+    expect(text.slice(n, n + 4)).toEqual(['N, P00', '·', '2', '41 h 30 m'])
   })
 
   // An empty table that needs a page break must still be drawn on the new

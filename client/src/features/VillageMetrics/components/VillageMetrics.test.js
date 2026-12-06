@@ -322,7 +322,7 @@ describe('VillageMetrics container', () => {
     // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2 h 30 m
     expect(rows).toEqual([
       ['Ada Member', '10', '3', '2 h 30 m'],
-      ['Cal Caller', '—', '2', '45 m'],
+      ['Cal Caller', '·', '2', '45 m'],
     ])
     expect(within(memberTable).getByText('Service Requests')).toBeTruthy()
     expect(within(memberTable).getByText('Friendly Calls & Visits')).toBeTruthy()
