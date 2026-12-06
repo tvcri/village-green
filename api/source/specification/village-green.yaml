@@ -4542,12 +4542,20 @@ components:
       required:
         - personId
         - fullName
+        - villageId
+        - villageName
       properties:
         personId:
           $ref: '#/components/schemas/PersonId'
         fullName:
           type: string
           maxLength: 200
+        villageId:
+          $ref: '#/components/schemas/VillageId'
+          nullable: true
+        villageName:
+          type: string
+          nullable: true
     FcvPersonUnresolved:
       additionalProperties: false
       type: object
