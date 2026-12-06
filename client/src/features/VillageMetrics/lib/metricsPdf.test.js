@@ -214,13 +214,37 @@ describe('metricsPdf', () => {
     expect(after).toContain('% of reports')
   })
 
-  it('keeps the round-trip and Hub-cancelled note on the Service Requests pages only', async () => {
+  it('keeps the Hub-cancelled note on the Service Requests pages only', async () => {
     const pages = await pageTexts(await buildMetricsPdf(report()))
-    const withNote = pages.filter(p => p.join(' ').match(/Round trips counted as 2 legs/))
+    const withNote = pages.filter(p => p.join(' ').match(/Hub-cancelled requests are excluded/))
     expect(withNote).toHaveLength(1)
-    expect(withNote[0].join(' ')).toMatch(/Hub-cancelled requests are excluded/)
+    expect(withNote[0].join(' ')).toMatch(/Round trips counted as 2 legs/)
     expect(withNote[0]).toContain('Categories')
     expect(withNote[0]).not.toContain('Contact Types')
+  })
+
+  it('words the Friends subtitle as reports involving the village\'s people', async () => {
+    const text = allText(await pageTexts(await buildMetricsPdf(report()))).join(' ')
+    expect(text).toContain("Reports involving this village's people in this range.")
+    expect(text).not.toContain('All reports in this range.')
+  })
+
+  it('carries the round-trip note into the People section when Service Requests is shown', async () => {
+    const pages = await pageTexts(await buildMetricsPdf(report()))
+    const peoplePage = pages.find(p => p.includes('People'))
+    expect(peoplePage.join(' ')).toMatch(/Round trips counted as 2 legs/)
+    const once = await pageTexts(await buildMetricsPdf(report({
+      serviceRequests: { ...report().serviceRequests, legs: false },
+    })))
+    expect(once.find(p => p.includes('People')).join(' ')).toMatch(/Round trips counted once/)
+  })
+
+  it('leaves the round-trip note out of People without Service Requests', async () => {
+    const pages = await pageTexts(await buildMetricsPdf(report({
+      serviceRequests: null,
+      people: peopleBlock({ sr: false }),
+    })))
+    expect(allText(pages).join(' ')).not.toMatch(/Round trips/)
   })
 
   it('lists every person, in name order, with both programs\' columns', async () => {

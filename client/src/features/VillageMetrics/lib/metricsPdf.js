@@ -343,6 +343,8 @@ function drawSectionHeading (page, fonts, title, note, y) {
   return y - SECTION_HEAD_H
 }
 
+const roundTripNote = legs => (legs ? 'Round trips counted as 2 legs' : 'Round trips counted once')
+
 // `report`:
 //   villageName, start, end
 //   serviceRequests: { legs, strip, views: { categories, services, outcomes }, images } | null
@@ -412,9 +414,8 @@ export async function buildMetricsPdf (report) {
   if (sr) {
     const { categories, services, outcomes } = sr.views
     startProgram(SECTION_HEAD_H + chartSectionHeight(categories))
-    const legsNote = sr.legs ? 'Round trips counted as 2 legs' : 'Round trips counted once'
     flow.y = drawSectionHeading(flow.page, fonts, PROGRAM.sr,
-      `${legsNote}  ·  Hub-cancelled requests are excluded from these counts.`, flow.y)
+      `${roundTripNote(sr.legs)}  ·  Hub-cancelled requests are excluded from these counts.`, flow.y)
 
     flow.y = await drawChartSection(pdf, flow.page, fonts, 'Categories',
       `Status: ${STATUS_TEXT[categories.status] ?? categories.status}`,
@@ -449,7 +450,7 @@ export async function buildMetricsPdf (report) {
     // On its own page after Service Requests, both charts fit together. As the
     // only program it follows the figures on page 1, like Service Requests does.
     startProgram(SECTION_HEAD_H + chartSectionHeight(contactTypes))
-    flow.y = drawSectionHeading(flow.page, fonts, PROGRAM.friends, 'All reports in this range.', flow.y)
+    flow.y = drawSectionHeading(flow.page, fonts, PROGRAM.friends, "Reports involving this village's people in this range.", flow.y)
     flow.y = await drawChartSection(pdf, flow.page, fonts, 'Contact Types', 'All activities',
       friends.images.contactTypes, contactTypes, flow.y)
     flow.ensure(chartSectionHeight(activities))
@@ -460,9 +461,12 @@ export async function buildMetricsPdf (report) {
   // ---- People: By member, then By volunteer ----
   const { people } = report
   const show = { showServiceRequests: people.showServiceRequests, showFriends: people.showFriends }
-  const peopleNote = show.showServiceRequests && show.showFriends
-    ? 'A dash means no activity in that program.'
-    : ''
+  // Completed is legs-adjusted just as on the Service Requests pages, so the
+  // People section carries the same round-trip wording whenever it shows it.
+  const peopleNote = [
+    show.showServiceRequests ? roundTripNote(sr?.legs) : '',
+    show.showServiceRequests && show.showFriends ? 'A dash means no activity in that program.' : '',
+  ].filter(Boolean).join('  ·  ')
   flow.ensure(SECTION_HEAD_H + PEOPLE_CHROME + PEOPLE_MIN_ROWS * PEOPLE_ROW_H)
   flow.y = drawSectionHeading(flow.page, fonts, 'People', peopleNote, flow.y)
   drawPeopleTable(flow, fonts, 'member', people.members, show)

@@ -260,6 +260,8 @@ const outcomesView = computed(() => {
   }
 })
 
+// CSV Value-column header: minutes are labeled, report counts say what they count.
+const valueHeaderFor = measure => (measure === 'time' ? 'Time spent (minutes)' : 'Reports')
 const formatFor = measure => (measure === 'time' ? formatMinutes : String)
 
 const contactTypeView = computed(() => {
@@ -267,6 +269,7 @@ const contactTypeView = computed(() => {
   return {
     ...contactTypeChart(metrics.value.friends, ctActivity.value, ctMeasure.value),
     formatValue: formatFor(ctMeasure.value),
+    valueHeader: valueHeaderFor(ctMeasure.value),
     emptyMessage: 'No reports in this range',
   }
 })
@@ -279,6 +282,8 @@ const activityView = computed(() => {
   return {
     ...activityChart(metrics.value.friends, actContactType.value, actMeasure.value),
     formatValue: formatFor(actMeasure.value),
+    valueHeader: valueHeaderFor(actMeasure.value),
+    tallLegend: true,
     pctHeader: actMeasure.value === 'time' ? '% of time' : '% of reports',
     note: 'A report can list several activities, so these add up to more than the total.',
     emptyMessage: 'No reports in this range',
@@ -451,7 +456,7 @@ function saveBlob (blob, filename) {
 }
 
 // Reuses csvFilename's slug + range construction, swapping the extension —
-// so PDF, JSON and the five CSVs all carry the same village/range identity.
+// so PDF, JSON and the seven CSVs all carry the same village/range identity.
 function exportName (ext) {
   return csvFilename({
     villageName: metrics.value?.villageName || 'village',
@@ -467,7 +472,7 @@ const jsonName = computed(() => exportName('.json'))
 
 // The RAW API response, deliberately unfiltered: no status/category selection
 // and no legs doubling, because those are client-side interpretations of this
-// payload rather than part of it. The five CSVs cover the filtered views.
+// payload rather than part of it. The seven CSVs cover the filtered views; `friends` rides along in it.
 function onDownloadJson () {
   if (!metrics.value) return
   const json = JSON.stringify(metrics.value, null, 2)

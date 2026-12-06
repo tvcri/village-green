@@ -94,6 +94,21 @@ describe('MetricsChartCard', () => {
     expect(chartProps.options.scales.x.ticks.callback(90)).toBe('90 min-fmt')
   })
 
+  it('keeps value-axis ticks to whole numbers, counts and minutes alike', () => {
+    mountCard({ chartType: 'bar' })
+    expect(chartProps.options.scales.x.ticks.precision).toBe(0)
+    mountCard({ chartType: 'bar', formatValue: formatMinutes })
+    expect(chartProps.options.scales.x.ticks.precision).toBe(0)
+  })
+
+  it('caps the legend at the default height unless tallLegend is set', () => {
+    mountCard({})
+    expect(document.querySelector('.legend-table-wrap').classList.contains('tall')).toBe(false)
+    cleanup()
+    mountCard({ tallLegend: true })
+    expect(document.querySelector('.legend-table-wrap').classList.contains('tall')).toBe(true)
+  })
+
   it('leaves plain-count bar ticks to Chart.js', () => {
     mountCard({ chartType: 'bar' })
     expect(chartProps.options.scales.x.ticks.callback).toBeUndefined()
@@ -208,6 +223,30 @@ describe('MetricsChartCard', () => {
     expect(filename).toBe('sample-categories-2026-01-01-2026-07-30.csv')
     expect(csv.split('\n')[0]).toBe('Label,Value,Pct')
     expect(csv).toContain('Rides,704,80%')
+    spy.mockRestore()
+  })
+
+  it('labels a time export by minutes and the card pct header, keeping raw minutes', async () => {
+    const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
+    mountCard({
+      rows: [{ label: 'Phone', value: 2490, color: '#111', pct: 0.5, display: '41 h 30 m' }],
+      csvFilename: 'x.csv',
+      formatValue: formatMinutes,
+      valueHeader: 'Time spent (minutes)',
+      pctHeader: '% of time',
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
+    const [csv] = spy.mock.calls[0]
+    expect(csv.split('\n')[0]).toBe('Label,Time spent (minutes),% of time')
+    expect(csv).toContain('Phone,2490,50%')
+    spy.mockRestore()
+  })
+
+  it('labels a reports export Reports', async () => {
+    const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
+    mountCard({ csvFilename: 'x.csv', valueHeader: 'Reports', pctHeader: '% of reports' })
+    await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
+    expect(spy.mock.calls[0][0].split('\n')[0]).toBe('Label,Reports,% of reports')
     spy.mockRestore()
   })
 

@@ -20,6 +20,10 @@ const props = defineProps({
   // `display` wins over it.
   formatValue: { type: Function, default: String },
   pctHeader: { type: String, default: 'Pct' },
+  // CSV header of the Value column (the legend's own header is fixed).
+  valueHeader: { type: String, default: 'Value' },
+  // Room for a long legend (nine activities, Total, note) without scrolling.
+  tallLegend: { type: Boolean, default: false },
   // Caption under the table.
   note: { type: String, default: '' },
 })
@@ -196,9 +200,10 @@ const chartOptions = computed(() => {
               // A caller-supplied format (time spent) applies to the value axis
               // too, so it never reads as raw minutes. Plain counts keep
               // Chart.js's own tick formatting.
+              // Counts and minutes are whole numbers: no 0.5 ticks on a small chart.
               ticks: props.formatValue === String
-                ? { color: tickColor }
-                : { color: tickColor, callback: v => props.formatValue(v) },
+                ? { color: tickColor, precision: 0 }
+                : { color: tickColor, precision: 0, callback: v => props.formatValue(v) },
               grid: { color: gridColor },
             },
             y: {
@@ -240,8 +245,14 @@ const totalValue = computed(() => props.formatValue(
   props.total ?? props.rows.reduce((sum, r) => sum + r.value, 0),
 ))
 
+// Headers follow the card's measure; the defaults keep other CSVs unchanged.
+const chartColumns = computed(() => CHART_COLUMNS.map(col => ({
+  ...col,
+  header: col.key === 'value' ? props.valueHeader : col.key === 'pct' ? props.pctHeader : col.header,
+})))
+
 function onDownloadCsv () {
-  downloadCsv(toCsv(chartCsvRows(props.rows), CHART_COLUMNS), props.csvFilename)
+  downloadCsv(toCsv(chartCsvRows(props.rows), chartColumns.value), props.csvFilename)
 }
 </script>
 
@@ -251,7 +262,7 @@ function onDownloadCsv () {
       <Chart v-if="hasSlices" ref="chartRef" :type="chartType" :data="chartData" :options="chartOptions" />
       <p v-else class="empty-msg">{{ emptyMessage }}</p>
     </div>
-    <div class="legend-table-wrap">
+    <div class="legend-table-wrap" :class="{ tall: tallLegend }">
       <div v-if="csvFilename" class="legend-actions">
         <Button
           icon="pi pi-download"
@@ -378,16 +389,17 @@ function onDownloadCsv () {
 .legend-table-wrap {
   flex: 1 1 auto;
   min-width: 0;
-  /* Scrolls past ~10 rows instead of stretching the card. 28rem holds the
-     nine activities plus header, Total, the CSV link and a note without
-     scrolling. */
-  max-height: 28rem;
+  /* Scrolls past ~10 rows instead of stretching the card. */
+  max-height: 22rem;
   overflow-y: auto;
   /* Long service-type labels can still out-width a phone. Scrolling the table
      inside its own box keeps that overflow local instead of widening the
      document — which is what was shearing the Value/Pct columns off-screen. */
   overflow-x: auto;
 }
+
+/* Nine activities plus header, Total, the CSV link and a note, no scrolling. */
+.legend-table-wrap.tall { max-height: 28rem; }
 
 .legend-actions {
   display: flex;
