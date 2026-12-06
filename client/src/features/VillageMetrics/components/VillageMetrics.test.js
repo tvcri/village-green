@@ -30,6 +30,20 @@ vi.mock('../api/villageMetricsApi.js', () => ({
   getVillageMetrics: (...args) => getVillageMetrics(...args),
 }))
 
+// The PDF path: jsdom has no canvas, so captures are recorded and come back
+// empty (the PDF then prints each chart's empty message). buildMetricsPdf is
+// the REAL builder, wrapped so a test can read the report it was handed.
+const captureChart = vi.fn(() => null)
+vi.mock('../lib/captureCharts.js', () => ({
+  captureChart: (...args) => captureChart(...args),
+}))
+vi.mock('chart.js/auto', () => ({ default: class {} }))
+vi.mock('../lib/metricsPdf.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, buildMetricsPdf: vi.fn(actual.buildMetricsPdf) }
+})
+const { buildMetricsPdf, BAR_WIDTH } = await import('../lib/metricsPdf.js')
+
 const VillageMetrics = (await import('./VillageMetrics.vue')).default
 
 // jsdom has no canvas; stub primevue/chart so MetricsChartCard mounts without touching it.
@@ -175,6 +189,10 @@ describe('VillageMetrics container', () => {
     getVillageMetrics.mockReset()
     getVillageMetrics.mockResolvedValue(METRICS)
     chartTypes = []
+    captureChart.mockClear()
+    buildMetricsPdf.mockClear()
+    URL.createObjectURL = vi.fn(() => 'blob:metrics')
+    URL.revokeObjectURL = vi.fn()
   })
 
   afterEach(() => {
@@ -642,6 +660,77 @@ describe('VillageMetrics container', () => {
         expect(within(table).queryByText('Service Requests')).toBeNull()
         expect(within(table).getByText('Time spent')).toBeTruthy()
       }
+    })
+  })
+  describe('Download PDF', () => {
+    // jsdom cannot navigate; the anchor click is recorded instead.
+    let clickSpy
+    beforeEach(() => { clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { clickSpy.lastDownload = this.download }) })
+    afterEach(() => clickSpy.mockRestore())
+
+    // Resolves once the PDF has been built and handed to the download anchor.
+    async function downloadPdf () {
+      await fireEvent.click(screen.getByRole('button', { name: /download pdf/i }))
+      await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
+      return buildMetricsPdf.mock.calls.at(-1)[0]
+    }
+
+    it('builds both programs and the merged People tables', async () => {
+      getVillageMetrics.mockResolvedValue(BOTH)
+      await renderLoaded()
+      const report = await downloadPdf()
+      expect(report.serviceRequests.strip).toEqual({ requests: 19, completed: 14, cancelled: 5, unmatched: 0 })
+      expect(report.serviceRequests.legs).toBe(true)
+      expect(report.friends.strip.map(s => s.label)).toEqual(['Reports', 'Time spent', 'Volunteers active', 'Members contacted'])
+      expect(report.friends.views.activities.total).toBe(3)
+      expect(report.people.showServiceRequests).toBe(true)
+      expect(report.people.showFriends).toBe(true)
+      expect(report.people.members.map(r => r.fullName)).toEqual(['Ada Member'])
+      expect(report.people.members[0].completed).toBe(10)
+    })
+
+    it('captures Activities as a bar chart at bar size, whatever the page shows', async () => {
+      getVillageMetrics.mockResolvedValue(BOTH)
+      // pie mode, and the Service Requests tab on screen: no Friends chart mounted
+      await renderLoaded()
+      await downloadPdf()
+      const types = captureChart.mock.calls.map(c => c[2])
+      // categories, services, outcomes, contact types follow the page; activities is bar
+      expect(types).toEqual(['pie', 'pie', 'pie', 'pie', 'bar'])
+      const activities = captureChart.mock.calls[4]
+      expect(activities[0].map(s => s.label)).toEqual(['Companionship', 'Outing'])
+      expect(activities[1].size).toBe(BAR_WIDTH * 3)
+    })
+
+    it('charts Friendly Calls & Visits at All and Reports, not the on-screen filter', async () => {
+      getVillageMetrics.mockResolvedValue(BOTH)
+      mockRoute.query = { ...mockRoute.query, view: 'friends', tab: 'contact-types' }
+      await renderFigures()
+      // Measure: Time spent on screen; the PDF still charts Reports
+      await fireEvent.click(document.getElementById('ctMeasure'))
+      await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Time spent' }))
+      await waitFor(() => expect(screen.getAllByText('1 h 30 m').length).toBeGreaterThan(0))
+      const report = await downloadPdf()
+      expect(report.friends.views.contactTypes.rows.map(r => r.value)).toEqual([1, 2, 0])
+    })
+
+    // A friend:read-only caller used to hit a TypeError here.
+    it('builds a PDF without Service Requests for a friend:read-only caller', async () => {
+      getVillageMetrics.mockResolvedValue(FRIENDS_ONLY)
+      await renderFigures()
+      const report = await downloadPdf()
+      expect(report.serviceRequests).toBeNull()
+      expect(report.friends).not.toBeNull()
+      expect(report.people.showServiceRequests).toBe(false)
+      await expect(buildMetricsPdf.mock.results.at(-1).value).resolves.toBeInstanceOf(Uint8Array)
+      expect(clickSpy.lastDownload).toBe('testville-metrics-2026-01-01-2026-12-31.pdf')
+    })
+
+    it('builds a PDF without Friendly Calls & Visits for an sr:read-only caller', async () => {
+      await renderLoaded()
+      const report = await downloadPdf()
+      expect(report.friends).toBeNull()
+      expect(report.people.showFriends).toBe(false)
     })
   })
 })

@@ -46,7 +46,7 @@ const display = (value, measure) => (measure === 'time' ? formatMinutes(value) :
 
 function build (rows, total) {
   const withPct = rows.map(r => ({ ...r, display: display(r.value, r.measure), pct: total > 0 ? r.value / total : 0 }))
-  const clean = withPct.map(({ measure, ...r }) => r)
+  const clean = withPct.map(({ measure: _measure, ...r }) => r)
   const slices = clean.filter(r => r.value > 0).map(({ label, value, color }) => ({ label, value, color }))
   return { slices, rows: clean }
 }

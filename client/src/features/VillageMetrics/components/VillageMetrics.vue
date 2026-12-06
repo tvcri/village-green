@@ -211,7 +211,7 @@ function emptyMessageFor (sel) {
 // ---- derived views ----
 const hasData = computed(() => !!metrics.value)
 
-// The service-request figures as an object; the PDF still reads this shape.
+// The service-request figures as an object; the PDF reads this shape.
 const strip = computed(() => (hasSr.value ? stripStats(metrics.value, legs.value) : null))
 
 // Figures row: one group per program present. Never a combined figure.
@@ -291,7 +291,7 @@ function adjustPeople (rows) {
   return rows.map(r => ({ ...r, count: r.count + (legs.value ? (r.completedRoundTrips ?? 0) : 0) }))
 }
 
-// Service-request rows only, legs-adjusted. The PDF still reads these.
+// Service-request rows only, legs-adjusted, before the merge.
 const memberRows = computed(() => (hasSr.value ? adjustPeople(metrics.value.byMember ?? []) : []))
 const volunteerRows = computed(() => (hasSr.value ? adjustPeople(metrics.value.byVolunteer ?? []) : []))
 
@@ -353,8 +353,8 @@ async function chartDeps () {
 // measurements — chartSlotWidth() for width, chartDrawHeight() for height.
 const CAPTURE_SCALE = 3
 
-function captureFor (view, deps) {
-  const sized = chartType.value === 'bar'
+function captureFor (view, deps, type = chartType.value) {
+  const sized = type === 'bar'
     ? {
         ...deps,
         size: chartSlotWidth('bar') * CAPTURE_SCALE,
@@ -363,36 +363,72 @@ function captureFor (view, deps) {
         height: chartDrawHeight(view.slices.length, 'bar') * CAPTURE_SCALE,
       }
     : deps
-  return captureChart(view.slices, sized, chartType.value)
+  return captureChart(view.slices, sized, type)
+}
+
+// chartType and sliceCount ride along on each view so drawChartSection can
+// size the image the same way the capture did. sliceCount is the BAR count,
+// which differs from rows.length: Services merges its tail into a single
+// "Other" slice while the legend lists every row.
+function pdfServiceRequests (deps) {
+  if (!hasSr.value) return null
+  const cat = categoryView.value
+  const svc = serviceView.value
+  const out = outcomesView.value
+  return {
+    legs: legs.value,
+    strip: strip.value,
+    images: {
+      categories: captureFor(cat, deps),
+      services: captureFor(svc, deps),
+      outcomes: captureFor(out, deps),
+    },
+    views: {
+      categories: { rows: cat.rows, sliceCount: cat.slices.length, status: catStatus.value, emptyMessage: cat.emptyMessage, chartType: chartType.value },
+      services: { rows: svc.rows, sliceCount: svc.slices.length, status: svcStatus.value, category: svcCategory.value, emptyMessage: svc.emptyMessage, chartType: chartType.value },
+      outcomes: { rows: out.rows, sliceCount: out.slices.length, emptyMessage: out.emptyMessage, chartType: chartType.value },
+    },
+  }
+}
+
+// The PDF charts Friendly Calls & Visits at the All filter and the Reports
+// measure, whatever the tabs show. Built from the payload rather than the
+// on-screen charts, so it works when that program's tab never mounted.
+// Activities is always a bar chart, captured at bar size.
+function pdfFriends (deps) {
+  if (!hasFriends.value) return null
+  const friends = metrics.value.friends
+  const ct = contactTypeChart(friends, 'all', 'reports')
+  const act = activityChart(friends, 'all', 'reports')
+  return {
+    strip: friendsStrip(friends),
+    images: {
+      contactTypes: captureFor(ct, deps),
+      activities: captureFor(act, deps, 'bar'),
+    },
+    views: {
+      contactTypes: { rows: ct.rows, sliceCount: ct.slices.length, chartType: chartType.value, emptyMessage: 'No reports in this range' },
+      activities: { rows: act.rows, sliceCount: act.slices.length, total: act.total, emptyMessage: 'No reports in this range' },
+    },
+  }
 }
 
 async function onDownloadPdf () {
   isExporting.value = true
   try {
     const deps = await chartDeps()
-    const images = {
-      categories: captureFor(categoryView.value, deps),
-      services: captureFor(serviceView.value, deps),
-      outcomes: captureFor(outcomesView.value, deps),
-    }
-
     const bytes = await buildMetricsPdf({
       villageName: metrics.value?.villageName || 'Village',
       start: range.value.start,
       end: range.value.end,
-      legs: legs.value,
-      strip: strip.value,
-      images,
-      // chartType and sliceCount ride along on each view so drawChartSection can
-      // size the image the same way the capture did. sliceCount is the BAR
-      // count, which differs from rows.length: Services merges its tail into a
-      // single "Other" slice while the legend lists every row.
-      views: {
-        categories: { rows: categoryView.value.rows, sliceCount: categoryView.value.slices.length, status: catStatus.value, emptyMessage: categoryView.value.emptyMessage, chartType: chartType.value },
-        services: { rows: serviceView.value.rows, sliceCount: serviceView.value.slices.length, status: svcStatus.value, category: svcCategory.value, emptyMessage: serviceView.value.emptyMessage, chartType: chartType.value },
-        outcomes: { rows: outcomesView.value.rows, sliceCount: outcomesView.value.slices.length, emptyMessage: outcomesView.value.emptyMessage, chartType: chartType.value },
+      serviceRequests: pdfServiceRequests(deps),
+      friends: pdfFriends(deps),
+      people: {
+        members: memberPeople.value,
+        volunteers: volunteerPeople.value,
+        showServiceRequests: hasSr.value,
+        showFriends: hasFriends.value,
       },
-      people: { members: memberRows.value, volunteers: volunteerRows.value },
     })
 
     saveBlob(new Blob([bytes], { type: 'application/pdf' }), pdfName.value)
