@@ -2979,7 +2979,7 @@ paths:
         - vg:village:read
   /villages/{villageId}/metrics:
     get:
-      summary: Service-engagement metrics for a village over a serviceDate range
+      summary: Service-request and Friendly Calls & Visits metrics for a village over a date range
       tags:
       - Village
       operationId: getVillageMetrics
@@ -6985,15 +6985,14 @@ components:
     VillageMetrics:
       type: object
       additionalProperties: false
+      description: >-
+        The service-request fields (totals, byCategory, byServiceType,
+        byMember, byVolunteer) are present only when the caller holds sr:read
+        for the village; friends only with friend:read.
       required:
       - villageId
       - villageName
       - range
-      - totals
-      - byCategory
-      - byServiceType
-      - byMember
-      - byVolunteer
       properties:
         villageId:
           $ref: '#/components/schemas/VillageId'
@@ -7080,6 +7079,157 @@ components:
             other villages.
           items:
             $ref: '#/components/schemas/VillageMetricsPersonCount'
+        friends:
+          $ref: '#/components/schemas/VillageFriendMetrics'
+    VillageFriendMetrics:
+      type: object
+      additionalProperties: false
+      description: >-
+        Friendly Calls & Visits over the reports involving the village (its
+        volunteer or any of its members has the village), held reports
+        excluded. A Report is one submission, its time counted once; a Contact
+        is one member on one report, carrying the report's full time.
+      required:
+      - totals
+      - byContactType
+      - byActivity
+      - cells
+      - byVolunteer
+      - byMember
+      properties:
+        totals:
+          type: object
+          additionalProperties: false
+          required:
+          - reports
+          - timeSpentMinutes
+          - volunteersActive
+          - membersContacted
+          properties:
+            reports:
+              type: integer
+            timeSpentMinutes:
+              type: integer
+            volunteersActive:
+              type: integer
+            membersContacted:
+              type: integer
+        byContactType:
+          type: array
+          description: Fixed order, zero-filled; partitions the totals.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - contactType
+            - reports
+            - timeSpentMinutes
+            properties:
+              contactType:
+                type: string
+                maxLength: 50
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        byActivity:
+          type: array
+          description: >-
+            Fixed order, zero-filled. A report counts once per activity it
+            lists, so these overlap and may sum past the totals.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - activityType
+            - reports
+            - timeSpentMinutes
+            properties:
+              activityType:
+                type: string
+                maxLength: 50
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        cells:
+          type: array
+          description: Contact type by activity, non-zero cells only.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - contactType
+            - activityType
+            - reports
+            - timeSpentMinutes
+            properties:
+              contactType:
+                type: string
+                maxLength: 50
+              activityType:
+                type: string
+                maxLength: 50
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        byVolunteer:
+          type: array
+          description: >-
+            The village's own volunteers (person.villageId), each with all
+            their reports in range and the members on them, from any village.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - personId
+            - fullName
+            - reports
+            - timeSpentMinutes
+            - members
+            properties:
+              personId:
+                $ref: '#/components/schemas/PersonId'
+              fullName:
+                type: string
+                maxLength: 200
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+              members:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FcvPersonResolved'
+        byMember:
+          type: array
+          description: >-
+            The village's own members (person.villageId), each with all their
+            contacts in range and the volunteers on them, from any village.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - personId
+            - fullName
+            - contacts
+            - timeSpentMinutes
+            - volunteers
+            properties:
+              personId:
+                $ref: '#/components/schemas/PersonId'
+              fullName:
+                type: string
+                maxLength: 200
+              contacts:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+              volunteers:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FcvPersonResolved'
     VillageMetricsPersonCount:
       type: object
       additionalProperties: false

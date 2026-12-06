@@ -16,6 +16,128 @@ function villageInvolvementSql (alias = 'fcv') {
 }
 module.exports.villageInvolvementSql = villageInvolvementSql
 
+// Fixed orders for the village metrics' Friends pivots (byContactType,
+// byActivity). Codes outside these lists are dropped from those pivots.
+const FCV_CONTACT_TYPES = ['In-Person', 'Phone', 'Virtual']
+const FCV_ACTIVITY_TYPES = ['companionship', 'activity', 'assistance', 'outdoors', 'outing', 'dining', 'wellness', 'pet', 'other']
+module.exports.FCV_CONTACT_TYPES = FCV_CONTACT_TYPES
+module.exports.FCV_ACTIVITY_TYPES = FCV_ACTIVITY_TYPES
+
+// Maps a stored spelling onto the canonical one. MySQL groups case variants
+// together ('In-person' with 'In-Person'); a JS lookup must do the same or
+// the group is silently dropped.
+const canonical = (list) => {
+  const byLower = new Map(list.map(v => [v.toLowerCase(), v]))
+  return (value) => byLower.get(String(value ?? '').toLowerCase())
+}
+const canonicalContactType = canonical(FCV_CONTACT_TYPES)
+const canonicalActivityType = canonical(FCV_ACTIVITY_TYPES)
+
+// The `friends` block of GET /villages/{villageId}/metrics (VG-202611-531).
+// Totals and pivots count Reports (one fcv_submission row, its time once)
+// over the reports involving the village. byVolunteer/byMember list only the
+// village's OWN people (person.villageId), each with all their reports in
+// range, and the people from any village on the other side. A member row
+// counts Contacts: each carries its report's full time. Held reports are
+// excluded throughout; the range is on visitDate, inclusive.
+module.exports.getVillageFriendMetrics = async function (villageId, start, end) {
+  const counted = (alias) => `${alias}.held IS NULL AND ${alias}.visitDate BETWEEN ? AND ?`
+  const involved = `${counted('fcv')} AND ${villageInvolvementSql('fcv')}`
+  const involvedBinds = [start, end, [villageId], [villageId]]
+  const personJson = (p, v) => `JSON_OBJECT('personId', CAST(${p}.id AS CHAR), 'fullName', ${p}.fullName,
+    'villageId', CAST(${p}.villageId AS CHAR), 'villageName', ${v}.name)`
+
+  const byContactTypeSql = `
+    SELECT fcv.contactType, COUNT(*) AS reports, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS timeSpentMinutes
+    FROM fcv_submission fcv
+    WHERE ${involved}
+    GROUP BY fcv.contactType`
+  // One row per report and listed activity (DISTINCT: a code listed twice on
+  // one report counts once), grouped by contact type and activity. LOWER():
+  // JSON_TABLE columns compare case-sensitively; the nine codes are lowercase.
+  const cellsSql = `
+    SELECT t.contactType, t.activityType, COUNT(*) AS reports, COALESCE(SUM(t.minutes), 0) AS timeSpentMinutes
+    FROM (SELECT DISTINCT fcv.id, fcv.contactType, fcv.timeSpentMinutes AS minutes, LOWER(a.code) AS activityType
+          FROM fcv_submission fcv,
+            JSON_TABLE(fcv.activityTypes, '$[*]' COLUMNS (code VARCHAR(50) PATH '$')) a
+          WHERE ${involved} AND LOWER(a.code) IN (?)) t
+    GROUP BY t.contactType, t.activityType`
+  const byVolunteerSql = `
+    SELECT CAST(pv.id AS CHAR) AS personId, pv.fullName, t.reports, t.minutes AS timeSpentMinutes,
+      COALESCE((SELECT ${dbUtils.jsonArrayAgg({ value: personJson('pm', 'vm'), orderBy: 'pm.fullName, pm.id' })}
+        FROM person pm LEFT JOIN village vm ON vm.id = pm.villageId
+        WHERE pm.id IN (SELECT sm.memberPersonId
+          FROM fcv_submission f JOIN fcv_submission_member sm ON sm.submissionId = f.id
+          WHERE f.volunteerPersonId = pv.id AND ${counted('f')})), JSON_ARRAY()) AS members
+    FROM (SELECT fcv.volunteerPersonId AS pid, COUNT(*) AS reports, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS minutes
+          FROM fcv_submission fcv JOIN person p ON p.id = fcv.volunteerPersonId
+          WHERE ${counted('fcv')} AND p.villageId = ?
+          GROUP BY fcv.volunteerPersonId) t
+    JOIN person pv ON pv.id = t.pid
+    ORDER BY pv.fullName, pv.id`
+  const byMemberSql = `
+    SELECT CAST(pm.id AS CHAR) AS personId, pm.fullName, t.contacts, t.minutes AS timeSpentMinutes,
+      COALESCE((SELECT ${dbUtils.jsonArrayAgg({ value: personJson('pv', 'vv'), orderBy: 'pv.fullName, pv.id' })}
+        FROM person pv LEFT JOIN village vv ON vv.id = pv.villageId
+        WHERE pv.id IN (SELECT f.volunteerPersonId
+          FROM fcv_submission f JOIN fcv_submission_member sm ON sm.submissionId = f.id
+          WHERE sm.memberPersonId = pm.id AND ${counted('f')})), JSON_ARRAY()) AS volunteers
+    FROM (SELECT sm.memberPersonId AS pid, COUNT(*) AS contacts, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS minutes
+          FROM fcv_submission fcv
+          JOIN fcv_submission_member sm ON sm.submissionId = fcv.id
+          JOIN person p ON p.id = sm.memberPersonId
+          WHERE ${counted('fcv')} AND p.villageId = ?
+          GROUP BY sm.memberPersonId) t
+    JOIN person pm ON pm.id = t.pid
+    ORDER BY pm.fullName, pm.id`
+
+  const [[contactRows], [cellRows], [byVolunteer], [byMember]] = await Promise.all([
+    dbUtils.pool.query(byContactTypeSql, involvedBinds),
+    dbUtils.pool.query(cellsSql, [...involvedBinds, FCV_ACTIVITY_TYPES]),
+    dbUtils.pool.query(byVolunteerSql, [start, end, start, end, villageId]),
+    dbUtils.pool.query(byMemberSql, [start, end, start, end, villageId])
+  ])
+
+  // Totals count every involved report, whatever its contact type.
+  const totals = {
+    reports: contactRows.reduce((n, r) => n + r.reports, 0),
+    timeSpentMinutes: contactRows.reduce((n, r) => n + r.timeSpentMinutes, 0),
+    volunteersActive: byVolunteer.length,
+    membersContacted: byMember.length
+  }
+  // Zero-filled, fixed order, like byCategory: chart colors stay stable.
+  const zeroFill = (list, key, rows) => list.map(value => {
+    const hit = rows.filter(r => r[key] === value)
+    return {
+      [key]: value,
+      reports: hit.reduce((n, r) => n + r.reports, 0),
+      timeSpentMinutes: hit.reduce((n, r) => n + r.timeSpentMinutes, 0)
+    }
+  })
+  const contacts = contactRows.map(r => ({ ...r, contactType: canonicalContactType(r.contactType) }))
+  const activities = cellRows.map(r => ({
+    ...r, contactType: canonicalContactType(r.contactType), activityType: canonicalActivityType(r.activityType)
+  }))
+  // A report has one contact type, so an activity's count is exactly the sum
+  // of its cells, including any with an unknown contact type.
+  const byActivity = zeroFill(FCV_ACTIVITY_TYPES, 'activityType', activities)
+  const cells = activities
+    .filter(r => r.contactType && r.activityType)
+    .sort((a, b) =>
+      FCV_CONTACT_TYPES.indexOf(a.contactType) - FCV_CONTACT_TYPES.indexOf(b.contactType) ||
+      FCV_ACTIVITY_TYPES.indexOf(a.activityType) - FCV_ACTIVITY_TYPES.indexOf(b.activityType))
+    .map(({ contactType, activityType, reports, timeSpentMinutes }) => ({ contactType, activityType, reports, timeSpentMinutes }))
+
+  return {
+    totals,
+    byContactType: zeroFill(FCV_CONTACT_TYPES, 'contactType', contacts),
+    byActivity,
+    cells,
+    byVolunteer,
+    byMember
+  }
+}
+
 module.exports.getFriends = async function ({ villageIdsGranted, villageId, volunteerPersonId, memberPersonId, dateStart, dateEnd, contactType, activityType, volunteerName, memberName }) {
   const columns = [
     "IF(fsm.memberPersonId IS NOT NULL, CONCAT(fcv.id, ':', fsm.memberPersonId), CAST(fcv.id AS CHAR)) AS friendId",
