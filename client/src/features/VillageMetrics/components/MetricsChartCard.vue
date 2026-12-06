@@ -193,7 +193,12 @@ const chartOptions = computed(() => {
           },
           scales: {
             x: {
-              ticks: { color: tickColor },
+              // A caller-supplied format (time spent) applies to the value axis
+              // too, so it never reads as raw minutes. Plain counts keep
+              // Chart.js's own tick formatting.
+              ticks: props.formatValue === String
+                ? { color: tickColor }
+                : { color: tickColor, callback: v => props.formatValue(v) },
               grid: { color: gridColor },
             },
             y: {
@@ -373,7 +378,10 @@ function onDownloadCsv () {
 .legend-table-wrap {
   flex: 1 1 auto;
   min-width: 0;
-  max-height: 22rem; /* scrolls past ~10 rows instead of stretching the card */
+  /* Scrolls past ~10 rows instead of stretching the card. 28rem holds the
+     nine activities plus header, Total, the CSV link and a note without
+     scrolling. */
+  max-height: 28rem;
   overflow-y: auto;
   /* Long service-type labels can still out-width a phone. Scrolling the table
      inside its own box keeps that overflow local instead of widening the

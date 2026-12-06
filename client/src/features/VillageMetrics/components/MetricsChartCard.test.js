@@ -88,6 +88,17 @@ describe('MetricsChartCard', () => {
     expect(chartProps.options.indexAxis).toBe('y')
   })
 
+  // Time spent must never read as raw minutes, the value axis included.
+  it('formats the bar value axis with a supplied formatValue', () => {
+    mountCard({ chartType: 'bar', formatValue: v => `${v} min-fmt` })
+    expect(chartProps.options.scales.x.ticks.callback(90)).toBe('90 min-fmt')
+  })
+
+  it('leaves plain-count bar ticks to Chart.js', () => {
+    mountCard({ chartType: 'bar' })
+    expect(chartProps.options.scales.x.ticks.callback).toBeUndefined()
+  })
+
   // ---- bar entry animation ----
   // Chart.js's default numeric animations are pie/line-oriented (x, y,
   // borderWidth, radius, tension) and the bar controller overrides them, so

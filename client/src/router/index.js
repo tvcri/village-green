@@ -60,7 +60,7 @@ const routes = [
     path: '/villages/:villageId/metrics',
     name: 'metrics',
     component: () => import('../features/VillageMetrics/components/VillageMetrics.vue'),
-    meta: { requiresPermission: 'sr:read', villageScoped: true },
+    meta: { requiresAnyPermission: ['sr:read', 'friend:read'], villageScoped: true },
   },
   {
     path: '/volunteer',
