@@ -27,7 +27,10 @@ vi.mock('../api/friendApi.js', () => {
   return { getFriends: vi.fn().mockResolvedValue(rows) }
 })
 
-const mount = () => render(FriendList, { global: { plugins: [PrimeVue], directives: { tooltip: {} } } })
+// RouterLink is stubbed to an anchor carrying its target, so a test can read
+// where a name links without a real router.
+const RouterLinkStub = { props: ['to'], template: '<a class="router-link" :data-to="JSON.stringify(to)"><slot /></a>' }
+const mount = () => render(FriendList, { global: { plugins: [PrimeVue], directives: { tooltip: {} }, stubs: { RouterLink: RouterLinkStub } } })
 
 const daysAgo = (n) => {
   const d = new Date(); d.setDate(d.getDate() - n)
@@ -37,6 +40,11 @@ const daysAgo = (n) => {
 beforeEach(() => {
   getFriends.mockClear()
   routeParams.villageId = '1'
+  // A user holding the read permissions on Quahog (village 1) only.
+  globalThis.VG = { curUser: {
+    permissions: { federation: [], byVillage: { 1: ['friend:read', 'member:read', 'volunteer:read'] } },
+    grants: { 1: {} }, federationGrants: []
+  } }
   // jsdom has no matchMedia; PrimeVue Select uses it on mount
   window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })
 })
@@ -65,6 +73,28 @@ describe('FriendList — village list', () => {
     await fireEvent.change(from)
     await waitFor(() => expect(getFriends).toHaveBeenCalledTimes(2))
     expect(getFriends).toHaveBeenLastCalledWith({ villageId: '1', dateStart: '2026-01-01', dateEnd: undefined })
+  })
+})
+
+describe('FriendList — person links', () => {
+  it('links names to the person pages in their own village', async () => {
+    mount()
+    const link = (await screen.findAllByText('Griffin, Peter'))[0].closest('a')
+    expect(JSON.parse(link.dataset.to)).toEqual({ name: 'member-detail', params: { villageId: '1', personId: '10' } })
+    const vol = (await screen.findAllByText('Swanson, Joe'))[0].closest('a')
+    expect(JSON.parse(vol.dataset.to)).toEqual({ name: 'volunteer-detail', params: { villageId: '1', personId: '20' } })
+  })
+
+  it('leaves a name from a village the user cannot read as plain text', async () => {
+    getFriends.mockResolvedValueOnce([
+      { friendId: 'x', submissionId: 's9', visitDate: '2026-11-22', contactType: 'Phone', activityTypes: [], timeSpentMinutes: 20,
+        member: { personId: '10', fullName: 'Griffin, Peter', villageId: '1', villageName: 'Quahog' },
+        volunteer: { personId: '40', fullName: 'Marsh, Obed', villageId: '2', villageName: 'Innsmouth' } }
+    ])
+    mount()
+    const names = await screen.findAllByText('Marsh, Obed')
+    expect(names.every(n => !n.closest('a'))).toBe(true)
+    expect((await screen.findAllByText('Griffin, Peter'))[0].closest('a')).not.toBeNull()
   })
 })
 
