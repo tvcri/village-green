@@ -85,8 +85,8 @@ export function activityChart (friends, contactType, measure) {
 // means no activity in that program (shown as —); a null array means the page
 // does not have that program. The two programs' numbers are never combined.
 const PEOPLE_KINDS = {
-  member: { friendsCount: 'contacts', others: 'volunteers' },
-  volunteer: { friendsCount: 'reports', others: 'members' },
+  member: { friendsCount: 'contacts' },
+  volunteer: { friendsCount: 'reports' },
 }
 
 export function mergePeople (kind, srRows, friendRows) {
@@ -101,7 +101,6 @@ export function mergePeople (kind, srRows, friendRows) {
         completed: null,
         friendsCount: null,
         timeSpentMinutes: null,
-        othersCount: null,
       })
     }
     return byId.get(id)
@@ -112,7 +111,6 @@ export function mergePeople (kind, srRows, friendRows) {
     Object.assign(row, {
       friendsCount: r[keys.friendsCount],
       timeSpentMinutes: r.timeSpentMinutes,
-      othersCount: (r[keys.others] ?? []).length,
     })
   }
   return [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName))

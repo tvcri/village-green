@@ -107,26 +107,24 @@ describe('mergePeople', () => {
       completed: 5,
       friendsCount: 3,
       timeSpentMinutes: 90,
-      othersCount: 2,
     }])
   })
 
   it('gives a service-request-only person null Friendly Calls & Visits cells', () => {
     const [row] = mergePeople('member', [{ personId: '1', fullName: 'Arden, Ann', count: 4, completedRoundTrips: 0 }], [])
-    expect(row).toMatchObject({ completed: 4, friendsCount: null, timeSpentMinutes: null, othersCount: null })
+    expect(row).toMatchObject({ completed: 4, friendsCount: null, timeSpentMinutes: null })
   })
 
   it('gives a Friendly Calls & Visits-only person a null Completed cell', () => {
     const [row] = mergePeople('volunteer', [],
       [{ personId: '2', fullName: 'Birch, Bo', reports: 6, timeSpentMinutes: 45, members: [local] }])
-    expect(row).toMatchObject({ completed: null, friendsCount: 6, timeSpentMinutes: 45, othersCount: 1 })
+    expect(row).toMatchObject({ completed: null, friendsCount: 6, timeSpentMinutes: 45 })
   })
 
-  it('reads reports and members for volunteers, contacts and volunteers for members', () => {
+  it('reads reports for volunteers, contacts for members', () => {
     const friends = [{ personId: '2', fullName: 'Birch, Bo', contacts: 9, reports: 6, timeSpentMinutes: 45, members: [local], volunteers: [kingsport] }]
-    expect(mergePeople('volunteer', null, friends)[0]).toMatchObject({ friendsCount: 6, othersCount: 1 })
-    const friends2 = [{ ...friends[0], volunteers: [kingsport, local] }]
-    expect(mergePeople('member', null, friends2)[0]).toMatchObject({ friendsCount: 9, othersCount: 2 })
+    expect(mergePeople('volunteer', null, friends)[0]).toMatchObject({ friendsCount: 6 })
+    expect(mergePeople('member', null, friends)[0]).toMatchObject({ friendsCount: 9 })
   })
 
   it('accepts an absent program as null', () => {

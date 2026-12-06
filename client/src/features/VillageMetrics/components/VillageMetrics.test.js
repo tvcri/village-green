@@ -319,10 +319,10 @@ describe('VillageMetrics container', () => {
     const { container } = await renderLoaded()
     const memberTable = container.querySelectorAll('.metrics-people-table')[0]
     const rows = [...memberTable.querySelectorAll('tbody tr')].map(tr => [...tr.cells].map(td => td.textContent.trim()).filter(Boolean))
-    // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2 h 30 m, 1 volunteer
+    // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2 h 30 m
     expect(rows).toEqual([
-      ['Ada Member', '10', '3', '2 h 30 m', '1'],
-      ['Cal Caller', '—', '2', '45 m', '0'],
+      ['Ada Member', '10', '3', '2 h 30 m'],
+      ['Cal Caller', '—', '2', '45 m'],
     ])
     expect(within(memberTable).getByText('Service Requests')).toBeTruthy()
     expect(within(memberTable).getByText('Friendly Calls & Visits')).toBeTruthy()

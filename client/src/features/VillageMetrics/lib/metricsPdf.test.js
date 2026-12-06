@@ -270,9 +270,7 @@ describe('metricsPdf', () => {
       expect(p).toContain('Time spent')
     }
     expect(text).toContain('Contacts')
-    expect(text).toContain('Volunteers')
     expect(text).toContain('Reports')
-    expect(text).toContain('Members')
     expect(text).toContain('41 h 30 m')
   })
 
@@ -287,9 +285,9 @@ describe('metricsPdf', () => {
     })))
     const text = allText(pages)
     const m = text.indexOf('M, P00')
-    expect(text.slice(m, m + 5)).toEqual(['M, P00', '1', '—', '—', '—'])
+    expect(text.slice(m, m + 4)).toEqual(['M, P00', '1', '—', '—'])
     const n = text.indexOf('N, P00')
-    expect(text.slice(n, n + 5)).toEqual(['N, P00', '—', '2', '41 h 30 m', '1'])
+    expect(text.slice(n, n + 4)).toEqual(['N, P00', '—', '2', '41 h 30 m'])
   })
 
   // An empty table that needs a page break must still be drawn on the new

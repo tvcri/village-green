@@ -8,10 +8,10 @@ import * as csvUtils from '../../../shared/lib/csvUtils.js'
 
 // Both programs; Birch has no service requests, Cole no Friendly Calls & Visits.
 const ROWS = [
-  { personId: '1', fullName: 'Arden, Ann', completed: 5, friendsCount: 3, timeSpentMinutes: 90, othersCount: 2 },
-  { personId: '2', fullName: 'Birch, Bo', completed: null, friendsCount: 6, timeSpentMinutes: 2490, othersCount: 1 },
-  { personId: '3', fullName: 'Cole, Cy', completed: 12, friendsCount: null, timeSpentMinutes: null, othersCount: null },
-  { personId: '4', fullName: 'Dale, Di', completed: 3, friendsCount: 1, timeSpentMinutes: 0, othersCount: 0 },
+  { personId: '1', fullName: 'Arden, Ann', completed: 5, friendsCount: 3, timeSpentMinutes: 90 },
+  { personId: '2', fullName: 'Birch, Bo', completed: null, friendsCount: 6, timeSpentMinutes: 2490 },
+  { personId: '3', fullName: 'Cole, Cy', completed: 12, friendsCount: null, timeSpentMinutes: null },
+  { personId: '4', fullName: 'Dale, Di', completed: 3, friendsCount: 1, timeSpentMinutes: 0 },
 ]
 
 function mountTable (props = {}) {
@@ -49,13 +49,13 @@ describe('MetricsPeopleTable', () => {
     expect(top).toContain('Friendly Calls & Visits')
     expect(top).toContain('Member')
     const leaves = [...headerRows[1].querySelectorAll('th')].map(th => th.textContent.trim())
-    expect(leaves).toEqual(['Completed', 'Contacts', 'Time spent', 'Volunteers'])
+    expect(leaves).toEqual(['Completed', 'Contacts', 'Time spent'])
   })
 
-  it('names the volunteer columns Reports and Members', () => {
+  it('names the volunteer count column Reports', () => {
     const { container } = mountTable({ kind: 'volunteer' })
     const leaves = [...container.querySelectorAll('thead tr')[1].querySelectorAll('th')].map(th => th.textContent.trim())
-    expect(leaves).toEqual(['Completed', 'Reports', 'Time spent', 'Members'])
+    expect(leaves).toEqual(['Completed', 'Reports', 'Time spent'])
     expect(screen.getByText('Volunteer')).toBeTruthy()
   })
 
@@ -77,7 +77,6 @@ describe('MetricsPeopleTable', () => {
     expect(column(container, 'col-completed')).toEqual(['5', '—', '12', '3'])
     expect(column(container, 'col-friends')).toEqual(['3', '6', '—', '1'])
     expect(column(container, 'col-time')).toEqual(['1 h 30 m', '41 h 30 m', '—', '0 m'])
-    expect(column(container, 'col-others')).toEqual(['2', '1', '—', '0'])
   })
 
   it('keeps — rows last when Completed sorts ascending and descending', async () => {
@@ -96,16 +95,11 @@ describe('MetricsPeopleTable', () => {
     await waitFor(() => expect(column(container, 'col-time')).toEqual(['41 h 30 m', '1 h 30 m', '0 m', '—']))
   })
 
-  it('sorts by the Volunteers count', async () => {
-    const { container } = mountTable()
-    await fireEvent.click(screen.getByText('Volunteers'))
-    await waitFor(() => expect(column(container, 'col-others')).toEqual(['0', '1', '2', '—']))
-  })
-
-  it('lists nobody from the other side: no row expander', () => {
+  it('shows nobody from the other side: no expander, no count', () => {
     const { container } = mountTable()
     expect(container.querySelector('.p-datatable-row-toggle-button, .p-datatable-row-expansion')).toBeNull()
     expect(screen.queryByRole('button', { name: /^(Show|Hide) / })).toBeNull()
+    expect(screen.queryByText('Volunteers')).toBeNull()
   })
 
   it('shows no download button without a csvFilename', () => {
@@ -120,11 +114,11 @@ describe('MetricsPeopleTable', () => {
     const [csv, filename] = spy.mock.calls[0]
     expect(filename).toBe('testville-members-2026-01-01-2026-12-31.csv')
     expect(csv.split('\n')).toEqual([
-      'Member,Completed,Contacts,Time spent (minutes),Volunteers',
-      '"Arden, Ann",5,3,90,2',
-      '"Birch, Bo",,6,2490,1',
-      '"Cole, Cy",12,,,',
-      '"Dale, Di",3,1,0,0',
+      'Member,Completed,Contacts,Time spent (minutes)',
+      '"Arden, Ann",5,3,90',
+      '"Birch, Bo",,6,2490',
+      '"Cole, Cy",12,,',
+      '"Dale, Di",3,1,0',
     ])
     spy.mockRestore()
   })
@@ -133,7 +127,7 @@ describe('MetricsPeopleTable', () => {
     const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
     mountTable({ kind: 'volunteer', showServiceRequests: false })
     await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
-    expect(spy.mock.calls[0][0].split('\n')[0]).toBe('Volunteer,Reports,Time spent (minutes),Members')
+    expect(spy.mock.calls[0][0].split('\n')[0]).toBe('Volunteer,Reports,Time spent (minutes)')
     spy.mockRestore()
   })
 

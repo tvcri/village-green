@@ -12,8 +12,8 @@ export const CHART_COLUMNS = [
 // time in minutes so a spreadsheet can sum it. A null cell exports blank, and
 // a program the page does not have exports no columns at all.
 const PEOPLE_HEADERS = {
-  member: { name: 'Member', friendsCount: 'Contacts', others: 'Volunteers' },
-  volunteer: { name: 'Volunteer', friendsCount: 'Reports', others: 'Members' },
+  member: { name: 'Member', friendsCount: 'Contacts' },
+  volunteer: { name: 'Volunteer', friendsCount: 'Reports' },
 }
 
 export function peopleColumns (kind, { serviceRequests = true, friends = true } = {}) {
@@ -25,7 +25,6 @@ export function peopleColumns (kind, { serviceRequests = true, friends = true } 
       ? [
           { header: h.friendsCount, key: 'friendsCount' },
           { header: 'Time spent (minutes)', key: 'timeSpentMinutes' },
-          { header: h.others, key: 'othersCount' },
         ]
       : []),
   ]

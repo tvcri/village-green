@@ -24,8 +24,8 @@ const props = defineProps({
 defineOptions({ name: 'MetricsPeopleTable' })
 
 const LABELS = {
-  member: { name: 'Member', friendsCount: 'Contacts', others: 'Volunteers' },
-  volunteer: { name: 'Volunteer', friendsCount: 'Reports', others: 'Members' },
+  member: { name: 'Member', friendsCount: 'Contacts' },
+  volunteer: { name: 'Volunteer', friendsCount: 'Reports' },
 }
 const labels = computed(() => LABELS[props.kind])
 
@@ -65,14 +65,13 @@ function onDownloadCsv () {
         <Row>
           <Column :header="labels.name" field="fullName" sortable :rowspan="2" />
           <Column v-if="showServiceRequests" header="Service Requests" :colspan="1" headerClass="group-cell" />
-          <Column v-if="showFriends" header="Friendly Calls & Visits" :colspan="3" headerClass="group-cell" />
+          <Column v-if="showFriends" header="Friendly Calls & Visits" :colspan="2" headerClass="group-cell" />
         </Row>
         <Row>
           <Column v-if="showServiceRequests" header="Completed" field="completed" sortable headerClass="count-cell" />
           <template v-if="showFriends">
             <Column :header="labels.friendsCount" field="friendsCount" sortable headerClass="count-cell" />
             <Column header="Time spent" field="timeSpentMinutes" sortable headerClass="count-cell" />
-            <Column :header="labels.others" field="othersCount" sortable headerClass="count-cell" />
           </template>
         </Row>
       </ColumnGroup>
@@ -87,9 +86,6 @@ function onDownloadCsv () {
         </Column>
         <Column field="timeSpentMinutes" bodyClass="count-cell col-time">
           <template #body="{ data }">{{ time(data.timeSpentMinutes) }}</template>
-        </Column>
-        <Column field="othersCount" bodyClass="count-cell col-others">
-          <template #body="{ data }">{{ dash(data.othersCount) }}</template>
         </Column>
       </template>
     </DataTable>

@@ -218,8 +218,8 @@ const PEOPLE_CHROME = CARD_PAD * 2 + PEOPLE_FIRST_ROW - PEOPLE_ROW_H + 8
 const PEOPLE_MIN_ROWS = 3
 
 const PEOPLE_LABELS = {
-  member: { title: 'By member', name: 'Member', friendsCount: 'Contacts', others: 'Volunteers' },
-  volunteer: { title: 'By volunteer', name: 'Volunteer', friendsCount: 'Reports', others: 'Members' },
+  member: { title: 'By member', name: 'Member', friendsCount: 'Contacts' },
+  volunteer: { title: 'By volunteer', name: 'Volunteer', friendsCount: 'Reports' },
 }
 
 const dash = value => (value == null ? '—' : String(value))
@@ -234,7 +234,6 @@ function peopleColumns (kind, { showServiceRequests, showFriends }) {
       ? [
           { group: 'friends', header: l.friendsCount, cell: r => dash(r.friendsCount), w: 66 },
           { group: 'friends', header: 'Time spent', cell: r => minutes(r.timeSpentMinutes), w: 76 },
-          { group: 'friends', header: l.others, cell: r => dash(r.othersCount), w: 76 },
         ]
       : []),
   ]
