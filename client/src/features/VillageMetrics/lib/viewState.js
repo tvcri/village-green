@@ -43,3 +43,10 @@ export function resolveView (query, available) {
 export function viewQuery (program, tab) {
   return { view: program, tab: tab || undefined }
 }
+
+// The Pie | Bar choice (?chart=). One shared preference: the page owns it and
+// each pie-capable chart card shows the switch for it.
+export const CHART_TYPE_OPTIONS = [
+  { label: 'Pie', value: 'pie' },
+  { label: 'Bar', value: 'bar' },
+]

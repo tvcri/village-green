@@ -524,12 +524,57 @@ describe('VillageMetrics container', () => {
   describe('with both programs', () => {
     beforeEach(() => { getVillageMetrics.mockResolvedValue(BOTH) })
 
-    it('puts Pie/Bar and Download PDF in the title row', async () => {
+    // Pie | Bar lives in each pie-capable tab's filter row, not the title row:
+    // in the title row it read as governing every chart, and on Activities it
+    // did nothing.
+    it('puts Download PDF in the title row and Pie/Bar in the filter row, not the title row', async () => {
       const { container } = await renderLoaded()
       const header = container.querySelector('.header-row')
-      expect(within(header).getByRole('button', { name: 'Pie' })).toBeTruthy()
-      expect(within(header).getByRole('button', { name: 'Bar' })).toBeTruthy()
       expect(within(header).getByRole('button', { name: /download pdf/i })).toBeTruthy()
+      expect(within(header).queryByRole('button', { name: 'Pie' })).toBeNull()
+      expect(within(header).queryByRole('button', { name: 'Bar' })).toBeNull()
+      const filters = container.querySelector('.panel-filters')
+      expect(within(filters).getByRole('button', { name: 'Pie' })).toBeTruthy()
+      expect(within(filters).getByRole('button', { name: 'Bar' })).toBeTruthy()
+    })
+
+    it.each([
+      ['sr', 'categories'],
+      ['sr', 'services'],
+      ['sr', 'outcomes'],
+      ['friends', 'contact-types'],
+    ])('shows a labelled Pie/Bar switch in the %s %s filter row', async (view, tab) => {
+      mockRoute.query = { ...mockRoute.query, view, tab }
+      const { container } = await renderFigures()
+      await waitFor(() => expect(container.querySelector('.panel-filters')).toBeTruthy())
+      const filters = container.querySelector('.panel-filters')
+      expect(within(filters).getByRole('button', { name: 'Pie' })).toBeTruthy()
+      expect(within(filters).getByRole('button', { name: 'Bar' })).toBeTruthy()
+      // the visible "Chart" label names the switch
+      const sw = filters.querySelector('.p-selectbutton')
+      const labelId = sw.getAttribute('aria-labelledby')
+      expect(labelId).toBeTruthy()
+      expect(document.getElementById(labelId).textContent).toBe('Chart')
+      // after the last dropdown: the switch is the row's last element
+      expect(filters.lastElementChild).toBe(sw)
+    })
+
+    // One shared preference: Bar chosen on one card carries to the next tab.
+    it('carries Bar from Categories to Services', async () => {
+      mockRoute.query = { ...mockRoute.query, view: 'sr', tab: 'categories' }
+      await renderLoaded()
+      await fireEvent.click(screen.getByRole('button', { name: 'Bar' }))
+      await waitFor(() => expect(mockRoute.query.chart).toBe('bar'))
+
+      chartTypes = []
+      await fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+      await waitFor(() => expect(mockRoute.query.tab).toBe('services'))
+      await waitFor(() => expect(chartTypes.length).toBeGreaterThan(0))
+      expect(chartTypes).not.toContain('pie')
+      expect(chartTypes).toContain('bar')
+      // the Services tab's own switch shows Bar selected
+      const bar = screen.getByRole('button', { name: 'Bar' })
+      expect(bar.getAttribute('aria-pressed')).toBe('true')
     })
 
     it('shows both programs in the figures row', async () => {
@@ -588,6 +633,9 @@ describe('VillageMetrics container', () => {
       await waitFor(() => expect(chartTypes.length).toBeGreaterThan(0))
       expect(chartTypes).toContain('bar')
       expect(chartTypes).not.toContain('pie')
+      // Always bars, so no switch anywhere on the page.
+      expect(screen.queryByRole('button', { name: 'Pie' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Bar' })).toBeNull()
       expect(screen.getByText('% of reports')).toBeTruthy()
       expect(screen.getByText('A report can list several activities, so these add up to more than the total.')).toBeTruthy()
       // Companionship 3 of 3 reports

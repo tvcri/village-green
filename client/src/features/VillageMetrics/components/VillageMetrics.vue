@@ -36,7 +36,7 @@ import {
   mergePeople,
 } from '../lib/friendsView.js'
 import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
-import { PROGRAM_TABS, availablePrograms, resolveView, viewQuery } from '../lib/viewState.js'
+import { CHART_TYPE_OPTIONS, PROGRAM_TABS, availablePrograms, resolveView, viewQuery } from '../lib/viewState.js'
 import { dateToServiceDate } from '../../../shared/lib/civilDate.js'
 import { csvFilename } from '../lib/metricsCsv.js'
 import MetricsRangePicker from './MetricsRangePicker.vue'
@@ -151,10 +151,6 @@ const tab = computed({
 const showLegs = computed(() => hasSr.value && (program.value === 'sr' || program.value === 'people'))
 
 // ---- chart type (URL-backed) ----
-const CHART_TYPE_OPTIONS = [
-  { label: 'Pie', value: 'pie' },
-  { label: 'Bar', value: 'bar' },
-]
 const CHART_TYPE_VALUES = CHART_TYPE_OPTIONS.map(o => o.value)
 
 // Same shape as `tab` above: ?chart= is read when present and valid, and a
@@ -506,14 +502,6 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
         <h1>{{ metrics?.villageName || 'Village' }} — Metrics</h1>
         <div class="header-actions">
           <template v-if="hasData">
-            <SelectButton
-              v-model="chartType"
-              :options="CHART_TYPE_OPTIONS"
-              optionLabel="label"
-              optionValue="value"
-              :allowEmpty="false"
-              aria-label="Chart type"
-            />
             <SplitButton
               icon="pi pi-file-pdf"
               :label="isExporting ? 'Preparing…' : 'Download PDF'"
@@ -589,6 +577,15 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
                 optionLabel="label"
                 optionValue="value"
               />
+              <span id="catChartLabel" class="filter-label">Chart</span>
+              <SelectButton
+                v-model="chartType"
+                :options="CHART_TYPE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+                :allowEmpty="false"
+                ariaLabelledby="catChartLabel"
+              />
             </div>
             <MetricsChartCard v-bind="categoryView" :csvFilename="categoryCsvName" :chartType="chartType" />
           </TabPanel>
@@ -611,11 +608,33 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
                 optionLabel="label"
                 optionValue="value"
               />
+              <span id="svcChartLabel" class="filter-label">Chart</span>
+              <SelectButton
+                v-model="chartType"
+                :options="CHART_TYPE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+                :allowEmpty="false"
+                ariaLabelledby="svcChartLabel"
+              />
             </div>
             <MetricsChartCard v-bind="serviceView" :csvFilename="serviceCsvName" :chartType="chartType" />
           </TabPanel>
 
           <TabPanel value="outcomes">
+            <!-- No filters here; the row holds the switch so it sits where it
+                 does on the other tabs. -->
+            <div class="panel-filters">
+              <span id="outChartLabel" class="filter-label">Chart</span>
+              <SelectButton
+                v-model="chartType"
+                :options="CHART_TYPE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+                :allowEmpty="false"
+                ariaLabelledby="outChartLabel"
+              />
+            </div>
             <MetricsChartCard v-bind="outcomesView" :csvFilename="outcomesCsvName" :chartType="chartType" />
           </TabPanel>
         </TabPanels>
@@ -644,6 +663,15 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
                 :options="MEASURE_OPTIONS"
                 optionLabel="label"
                 optionValue="value"
+              />
+              <span id="ctChartLabel" class="filter-label">Chart</span>
+              <SelectButton
+                v-model="chartType"
+                :options="CHART_TYPE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+                :allowEmpty="false"
+                ariaLabelledby="ctChartLabel"
               />
             </div>
             <MetricsChartCard v-bind="contactTypeView" :csvFilename="contactTypeCsvName" :chartType="chartType" />
@@ -769,7 +797,9 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
 }
 .legs-toggle label { font-size: 0.9rem; cursor: pointer; }
 .legs-info-body { margin: 0; line-height: 1.5; }
-/* Title left; page-wide controls (Pie/Bar, Download PDF) and Help flush right.
+/* Title left; page-wide controls (Download PDF) and Help flush right. Pie/Bar
+   sits in each pie-capable tab's filter row, not here: in the title row it read
+   as governing every chart, and Activities is always bars.
    Align to the center so the small help button sits with the heading rather
    than above it. */
 .header-row {
@@ -809,7 +839,8 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
   gap: 0.5rem 1rem;
   margin-bottom: 1rem;
 }
-.panel-filters label { color: var(--color-text-muted, #6b7280); font-size: 0.85rem; }
+.panel-filters label,
+.panel-filters .filter-label { color: var(--color-text-muted, #6b7280); font-size: 0.85rem; }
 /* Stacked, not side by side: each table carries both programs' columns.
    min-width: 0 lets a wide table scroll inside its own wrapper on a phone. */
 .people-stack { min-width: 0; }
@@ -824,5 +855,7 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
      rather than four items competing for one row. */
   .panel-filters { flex-direction: column; align-items: stretch; gap: 0.5rem; }
   .panel-filters :deep(.p-select) { width: 100%; }
+  /* Two short options: keep the switch its natural width, not stretched. */
+  .panel-filters :deep(.p-selectbutton) { align-self: flex-start; }
 }
 </style>
