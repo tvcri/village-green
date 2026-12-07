@@ -49,6 +49,12 @@ function createTestRouter() {
         meta: { requiresPermission: 'sr:read', villageScoped: true },
       },
       {
+        path: '/villages/:villageId/metrics',
+        name: 'metrics',
+        component: Stub,
+        meta: { requiresAnyPermission: ['sr:read', 'friend:read'], villageScoped: true },
+      },
+      {
         path: '/meta',
         name: 'meta',
         component: Stub,
@@ -104,6 +110,34 @@ describe('navigation guards', () => {
       const router = createTestRouter()
       mockHasPermission.mockReturnValue(false)
       await router.push('/villages/3/service-requests')
+      await router.isReady()
+      expect(router.currentRoute.value.name).toBe('villages')
+    })
+  })
+
+  describe('requiresAnyPermission (villageScoped)', () => {
+    it('allows a user holding only friend:read at the village', async () => {
+      const router = createTestRouter()
+      mockHasPermission.mockImplementation((perm, villageId) => perm === 'friend:read' && villageId === '3')
+      await router.push('/villages/3/metrics')
+      await router.isReady()
+      expect(router.currentRoute.value.name).toBe('metrics')
+    })
+
+    it('allows a user holding only sr:read at the village', async () => {
+      const router = createTestRouter()
+      mockHasPermission.mockImplementation((perm, villageId) => perm === 'sr:read' && villageId === '3')
+      await router.push('/villages/3/metrics')
+      await router.isReady()
+      expect(router.currentRoute.value.name).toBe('metrics')
+    })
+
+    it('denies a user holding neither at the village', async () => {
+      const router = createTestRouter()
+      // friend:read at another village does not count here
+      mockHasPermission.mockImplementation((perm, villageId) => perm === 'friend:read' && villageId === '4')
+      mockHasVillageAccess.mockReturnValue(true)
+      await router.push('/villages/3/metrics')
       await router.isReady()
       expect(router.currentRoute.value.name).toBe('villages')
     })

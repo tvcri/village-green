@@ -1,6 +1,7 @@
 'use strict';
 const dbUtils = require('./utils')
 const PersonService = require('./PersonService')
+const FriendService = require('./FriendService')
 const config = require('../utils/config')
 const SmError = require('../utils/error')
 const AuditService = require('./audit/AuditService')
@@ -300,7 +301,22 @@ module.exports.getVillagePerson = async function (villageId, personId, userObjec
   return persons.find(p => p.personId === personId) || null
 }
 
-module.exports.getVillageMetrics = async function (villageId, start, end) {
+// GET /villages/{villageId}/metrics. Each program's block is included only
+// when the caller may read it (the controller decides): the service-request
+// fields (totals, byCategory, byServiceType, byMember, byVolunteer) and
+// `friends`. villageId, villageName and range are always present.
+module.exports.getVillageMetrics = async function (villageId, start, end, { includeServiceRequests, includeFriends }) {
+  const [[village]] = await dbUtils.pool.query(
+    'SELECT CAST(id AS CHAR) AS villageId, name AS villageName FROM village WHERE id = ?', [villageId])
+  if (!village) return null
+  const [serviceRequests, friends] = await Promise.all([
+    includeServiceRequests ? serviceRequestMetrics(villageId, start, end) : null,
+    includeFriends ? FriendService.getVillageFriendMetrics(villageId, start, end) : null
+  ])
+  return { ...village, range: { start, end }, ...serviceRequests, ...(friends && { friends }) }
+}
+
+async function serviceRequestMetrics (villageId, start, end) {
   // Business rule: metrics report on TERMINAL requests only — see
   // dbUtils.TERMINAL_SR_STATUSES. 'Open'/'Confirmed' are still in flight and
   // would make a report irreproducible; 'Hub cancelled' is treated as if it
@@ -330,8 +346,6 @@ module.exports.getVillageMetrics = async function (villageId, start, end) {
     `COALESCE(SUM(${alias}.status = 'Completed' AND ${isRideRoundTrip(alias)}), 0)`
   const sql = `
     SELECT
-      CAST(v.id AS CHAR) AS villageId,
-      v.name AS villageName,
       (SELECT ${statusJson('sr')}
         FROM service_request sr
         WHERE sr.villageId = v.id
@@ -414,9 +428,6 @@ module.exports.getVillageMetrics = async function (villageId, start, end) {
   })
   const totalRequests = Object.values(row.byStatus).reduce((a, b) => a + b, 0)
   return {
-    villageId: row.villageId,
-    villageName: row.villageName,
-    range: { start, end },
     totals: { totalRequests, byStatus: row.byStatus, roundTrips: row.totalsRoundTrips },
     byCategory,
     byServiceType: row.byServiceType,

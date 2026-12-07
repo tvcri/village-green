@@ -3,6 +3,7 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/vue'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import PrimeVue from 'primevue/config'
 import MetricsChartCard from './MetricsChartCard.vue'
+import { formatMinutes } from '../lib/friendsView.js'
 import * as csvUtils from '../../../shared/lib/csvUtils.js'
 
 // Captures the props Chart was rendered with, so tests can assert on chart
@@ -85,6 +86,32 @@ describe('MetricsChartCard', () => {
     mountCard({ chartType: 'bar' })
     expect(chartProps.type).toBe('bar')
     expect(chartProps.options.indexAxis).toBe('y')
+  })
+
+  // Time spent must never read as raw minutes, the value axis included.
+  it('formats the bar value axis with a supplied formatValue', () => {
+    mountCard({ chartType: 'bar', formatValue: v => `${v} min-fmt` })
+    expect(chartProps.options.scales.x.ticks.callback(90)).toBe('90 min-fmt')
+  })
+
+  it('keeps value-axis ticks to whole numbers, counts and minutes alike', () => {
+    mountCard({ chartType: 'bar' })
+    expect(chartProps.options.scales.x.ticks.precision).toBe(0)
+    mountCard({ chartType: 'bar', formatValue: formatMinutes })
+    expect(chartProps.options.scales.x.ticks.precision).toBe(0)
+  })
+
+  it('caps the legend at the default height unless tallLegend is set', () => {
+    mountCard({})
+    expect(document.querySelector('.legend-table-wrap').classList.contains('tall')).toBe(false)
+    cleanup()
+    mountCard({ tallLegend: true })
+    expect(document.querySelector('.legend-table-wrap').classList.contains('tall')).toBe(true)
+  })
+
+  it('leaves plain-count bar ticks to Chart.js', () => {
+    mountCard({ chartType: 'bar' })
+    expect(chartProps.options.scales.x.ticks.callback).toBeUndefined()
   })
 
   // ---- bar entry animation ----
@@ -199,6 +226,30 @@ describe('MetricsChartCard', () => {
     spy.mockRestore()
   })
 
+  it('labels a time export by minutes and the card pct header, keeping raw minutes', async () => {
+    const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
+    mountCard({
+      rows: [{ label: 'Phone', value: 2490, color: '#111', pct: 0.5, display: '41 h 30 m' }],
+      csvFilename: 'x.csv',
+      formatValue: formatMinutes,
+      valueHeader: 'Time spent (minutes)',
+      pctHeader: '% of time',
+    })
+    await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
+    const [csv] = spy.mock.calls[0]
+    expect(csv.split('\n')[0]).toBe('Label,Time spent (minutes),% of time')
+    expect(csv).toContain('Phone,2490,50%')
+    spy.mockRestore()
+  })
+
+  it('labels a reports export Reports', async () => {
+    const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
+    mountCard({ csvFilename: 'x.csv', valueHeader: 'Reports', pctHeader: '% of reports' })
+    await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
+    expect(spy.mock.calls[0][0].split('\n')[0]).toBe('Label,Reports,% of reports')
+    spy.mockRestore()
+  })
+
   it('does not apply bar-mode layout for a pie', () => {
     mountCard({})
     expect(document.querySelector('.chart-card.bar-mode')).toBeNull()
@@ -253,5 +304,58 @@ describe('MetricsChartCard', () => {
     mountCard({})
     expect(document.querySelector('.chart-container').style.height).toBe('')
     expect(document.querySelector('.chart-container').style.minHeight).toBe('')
+  })
+
+  // ---- overlapping categories and formatted values ----
+  describe('total, formatValue, pctHeader and note', () => {
+    const TIME_ROWS = [
+      { label: 'Phone', value: 120, color: '#111', pct: 120 / 140, display: '2 h' },
+      { label: 'Visit', value: 60, color: '#222', pct: 60 / 140, display: '1 h' },
+    ]
+    const timeProps = {
+      rows: TIME_ROWS,
+      slices: TIME_ROWS.map(({ label, value, color }) => ({ label, value, color })),
+      total: 140,
+      formatValue: formatMinutes,
+      pctHeader: '% of time',
+      note: 'Activities overlap; shares can exceed 100%.',
+    }
+
+    it('shows the given total through formatValue instead of the row sum', () => {
+      mountCard(timeProps)
+      expect(document.querySelector('.legend-table tfoot').textContent).toContain('2 h 20 m')
+      expect(document.querySelector('.legend-table tfoot').textContent).not.toContain('180')
+    })
+
+    it('renders the pct header and the note', () => {
+      mountCard(timeProps)
+      expect(screen.getByText('% of time')).toBeTruthy()
+      expect(screen.queryByText('Pct')).toBeNull()
+      expect(screen.getByText('Activities overlap; shares can exceed 100%.')).toBeTruthy()
+    })
+
+    it("shows each row's own display text and pct", () => {
+      mountCard(timeProps)
+      expect(screen.getByText('2 h')).toBeTruthy()
+      expect(screen.getByText('86%')).toBeTruthy()
+    })
+
+    it('formats a row value with formatValue when it has no display', () => {
+      mountCard({ rows: [{ label: 'Phone', value: 90, color: '#111', pct: 1 }], formatValue: formatMinutes })
+      expect(document.querySelector('.legend-table tbody').textContent).toContain('1 h 30 m')
+    })
+
+    it('uses the row pct and formatted value in the tooltip', () => {
+      mountCard(timeProps)
+      const ctx = { label: 'Phone', parsed: 120, dataset: { data: [120, 60] } }
+      expect(chartProps.options.plugins.tooltip.callbacks.label(ctx)).toBe('Phone: 2 h (86%)')
+    })
+
+    it('leaves an existing render unchanged without the new props', () => {
+      mountCard({})
+      expect(screen.getByText('Pct')).toBeTruthy()
+      expect(document.querySelector('.legend-table tfoot').textContent).toContain('10')
+      expect(document.querySelector('.legend-note')).toBeNull()
+    })
   })
 })

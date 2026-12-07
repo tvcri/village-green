@@ -237,7 +237,10 @@ module.exports.getVillageServiceRequests = async function getVillageServiceReque
 module.exports.getVillageMetrics = async function getVillageMetrics (req, res, next) {
   try {
     const villageId = req.params.villageId
-    if (!hasPermission(req.userObject, 'sr:read', { villageId })) {
+    // Each program's block needs its own read permission; either one admits.
+    const includeServiceRequests = hasPermission(req.userObject, 'sr:read', { villageId })
+    const includeFriends = hasPermission(req.userObject, 'friend:read', { villageId })
+    if (!includeServiceRequests && !includeFriends) {
       throw new SmError.PrivilegeError()
     }
     // Default the range end to today in the deployment's civil timezone, so
@@ -249,7 +252,7 @@ module.exports.getVillageMetrics = async function getVillageMetrics (req, res, n
     if (!existing) {
       throw new SmError.NotFoundError()
     }
-    const response = await VillageService.getVillageMetrics(villageId, start, end)
+    const response = await VillageService.getVillageMetrics(villageId, start, end, { includeServiceRequests, includeFriends })
     res.json(response)
   }
   catch (err) {

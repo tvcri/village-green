@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/vue'
+import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/vue'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { reactive, nextTick } from 'vue'
 import PrimeVue from 'primevue/config'
+import Tooltip from 'primevue/tooltip'
 
 // --- module mocks (must be declared before importing the component under test) ---
 // mockRoute is REACTIVE and mockRouter.replace WRITES BACK into it, assigning a brand new
@@ -28,6 +29,20 @@ const getVillageMetrics = vi.fn()
 vi.mock('../api/villageMetricsApi.js', () => ({
   getVillageMetrics: (...args) => getVillageMetrics(...args),
 }))
+
+// The PDF path: jsdom has no canvas, so captures are recorded and come back
+// empty (the PDF then prints each chart's empty message). buildMetricsPdf is
+// the REAL builder, wrapped so a test can read the report it was handed.
+const captureChart = vi.fn(() => null)
+vi.mock('../lib/captureCharts.js', () => ({
+  captureChart: (...args) => captureChart(...args),
+}))
+vi.mock('chart.js/auto', () => ({ default: class {} }))
+vi.mock('../lib/metricsPdf.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, buildMetricsPdf: vi.fn(actual.buildMetricsPdf) }
+})
+const { buildMetricsPdf, BAR_WIDTH } = await import('../lib/metricsPdf.js')
 
 const VillageMetrics = (await import('./VillageMetrics.vue')).default
 
@@ -86,10 +101,45 @@ const METRICS = {
   ],
 }
 
+const ACTIVITY_CODES = ['companionship', 'activity', 'assistance', 'outdoors', 'outing', 'dining', 'wellness', 'pet', 'other']
+const ACTIVITY_AMOUNTS = { companionship: [3, 150], outing: [1, 60] }
+
+// 3 reports, 2 h 30 m: one In-Person (companionship + outing, 60 m), two Phone
+// (companionship, 45 m each).
+const FRIENDS = {
+  totals: { reports: 3, timeSpentMinutes: 150, volunteersActive: 2, membersContacted: 4 },
+  byContactType: [
+    { contactType: 'In-Person', reports: 1, timeSpentMinutes: 60 },
+    { contactType: 'Phone', reports: 2, timeSpentMinutes: 90 },
+    { contactType: 'Virtual', reports: 0, timeSpentMinutes: 0 },
+  ],
+  byActivity: ACTIVITY_CODES.map(c => ({
+    activityType: c,
+    reports: (ACTIVITY_AMOUNTS[c] ?? [0, 0])[0],
+    timeSpentMinutes: (ACTIVITY_AMOUNTS[c] ?? [0, 0])[1],
+  })),
+  cells: [
+    { contactType: 'In-Person', activityType: 'companionship', reports: 1, timeSpentMinutes: 60 },
+    { contactType: 'In-Person', activityType: 'outing', reports: 1, timeSpentMinutes: 60 },
+    { contactType: 'Phone', activityType: 'companionship', reports: 2, timeSpentMinutes: 90 },
+  ],
+  byMember: [],
+  byVolunteer: [],
+}
+
+const BOTH = { ...METRICS, friends: FRIENDS }
+
+// What a friend:read-only caller gets: no service-request fields at all.
+const FRIENDS_ONLY = {
+  villageName: 'Testville',
+  friends: FRIENDS,
+}
+
 function renderPage () {
   return render(VillageMetrics, {
     global: {
       plugins: [PrimeVue],
+      directives: { tooltip: Tooltip },
       stubs: { Chart: ChartStub },
     },
   })
@@ -99,6 +149,13 @@ function renderPage () {
 async function renderLoaded () {
   const utils = renderPage()
   await waitFor(() => expect(screen.getByText('Round trip = 2 legs')).toBeTruthy())
+  return utils
+}
+
+// For views without the round-trip toggle: wait for the figures row instead.
+async function renderFigures () {
+  const utils = renderPage()
+  await waitFor(() => expect(utils.container.querySelector('.summary-strip')).toBeTruthy())
   return utils
 }
 
@@ -132,6 +189,10 @@ describe('VillageMetrics container', () => {
     getVillageMetrics.mockReset()
     getVillageMetrics.mockResolvedValue(METRICS)
     chartTypes = []
+    captureChart.mockClear()
+    buildMetricsPdf.mockClear()
+    URL.createObjectURL = vi.fn(() => 'blob:metrics')
+    URL.revokeObjectURL = vi.fn()
   })
 
   afterEach(() => {
@@ -172,10 +233,12 @@ describe('VillageMetrics container', () => {
     expect(getVillageMetrics).toHaveBeenCalledTimes(1) // mount
 
     screen.getByText('People').click()
-    await waitFor(() => expect(mockRoute.query.tab).toBe('people'))
+    await waitFor(() => expect(mockRoute.query.view).toBe('people'))
     await nextTick()
     expect(getVillageMetrics).toHaveBeenCalledTimes(1) // still 1 — no refetch
 
+    screen.getByRole('button', { name: 'Service Requests' }).click()
+    await waitFor(() => expect(mockRoute.query.view).toBe('sr'))
     screen.getByText('Outcomes').click()
     await waitFor(() => expect(mockRoute.query.tab).toBe('outcomes'))
     await nextTick()
@@ -236,6 +299,33 @@ describe('VillageMetrics container', () => {
     // Ada: 6 + 4 roundtrips = 10; Bob: 4 + 0 = 4
     expect(screen.getAllByText('10').length).toBeGreaterThan(0)
     expect(screen.getAllByText('4').length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Each row shows all of that person's activity in this range.")).toHaveLength(2)
+    // service-request data only: no Friendly Calls & Visits columns
+    expect(screen.queryByText('Contacts')).toBeNull()
+  })
+
+  it('People merges both programs into one row per person', async () => {
+    getVillageMetrics.mockResolvedValue({
+      ...BOTH,
+      friends: {
+        ...FRIENDS,
+        byMember: [
+          { personId: 1, fullName: 'Ada Member', contacts: 3, timeSpentMinutes: 150, volunteers: [{ personId: 9, fullName: 'Vic Visitor', villageId: 1, villageName: 'Testville' }] },
+          { personId: 5, fullName: 'Cal Caller', contacts: 2, timeSpentMinutes: 45, volunteers: [] },
+        ],
+      },
+    })
+    mockRoute.query = { start: '2026-01-01', end: '2026-12-31', view: 'people' }
+    const { container } = await renderLoaded()
+    const memberTable = container.querySelectorAll('.metrics-people-table')[0]
+    const rows = [...memberTable.querySelectorAll('tbody tr')].map(tr => [...tr.cells].map(td => td.textContent.trim()).filter(Boolean))
+    // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2 h 30 m
+    expect(rows).toEqual([
+      ['Ada Member', '10', '3', '2 h 30 m'],
+      ['Cal Caller', '·', '2', '45 m'],
+    ])
+    expect(within(memberTable).getByText('Service Requests')).toBeTruthy()
+    expect(within(memberTable).getByText('Friendly Calls & Visits')).toBeTruthy()
   })
 
   it('honors a valid ?tab= on entry and falls back to categories for a bogus value', async () => {
@@ -259,7 +349,7 @@ describe('VillageMetrics container', () => {
     screen.getByText('People').click()
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled())
     const { query } = mockRouter.replace.mock.calls.at(-1)[0]
-    expect(query).toMatchObject({ start: '2026-01-01', end: '2026-12-31', tab: 'people' })
+    expect(query).toMatchObject({ start: '2026-01-01', end: '2026-12-31', view: 'people' })
   })
 
   it('offers a CSV download on the visible legend table', async () => {
@@ -281,7 +371,7 @@ describe('VillageMetrics container', () => {
     const help = screen.getByRole('button', { name: /about the metrics dashboard/i })
 
     await fireEvent.click(help)
-    await waitFor(() => expect(screen.getByText(/provides information about service requests/i)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/shows a Village's Service Requests and Friendly Calls/i)).toBeTruthy())
 
     const link = screen.getByRole('link', { name: /how to use the village metrics dashboard/i })
     // NOT '/docs/...': the API mounts Sphinx output at /docs (bootstrap/docs.js).
@@ -428,5 +518,219 @@ describe('VillageMetrics container', () => {
     await nextTick()
 
     expect(getVillageMetrics).toHaveBeenCalledTimes(1)
+  })
+
+  // ---- two programs: title row, figures row, program switch, Friends tabs ----
+  describe('with both programs', () => {
+    beforeEach(() => { getVillageMetrics.mockResolvedValue(BOTH) })
+
+    it('puts Pie/Bar and Download PDF in the title row', async () => {
+      const { container } = await renderLoaded()
+      const header = container.querySelector('.header-row')
+      expect(within(header).getByRole('button', { name: 'Pie' })).toBeTruthy()
+      expect(within(header).getByRole('button', { name: 'Bar' })).toBeTruthy()
+      expect(within(header).getByRole('button', { name: /download pdf/i })).toBeTruthy()
+    })
+
+    it('shows both programs in the figures row', async () => {
+      const { container } = await renderLoaded()
+      const strip = container.querySelector('.summary-strip')
+      expect(within(strip).getByText('Service Requests')).toBeTruthy()
+      expect(within(strip).getByText('Friendly Calls & Visits')).toBeTruthy()
+      expect(within(strip).getByText('2 h 30 m')).toBeTruthy()
+      expect(within(strip).getByText('Members contacted')).toBeTruthy()
+      expect(screen.getByText('Hub-cancelled requests are excluded from Service Requests counts.')).toBeTruthy()
+    })
+
+    it('offers Service Requests, Friendly Calls & Visits and People in the switch', async () => {
+      const { container } = await renderLoaded()
+      const sw = container.querySelector('.program-switch')
+      expect(within(sw).getByRole('button', { name: 'Service Requests' })).toBeTruthy()
+      expect(within(sw).getByRole('button', { name: 'Friendly Calls & Visits' })).toBeTruthy()
+      expect(within(sw).getByRole('button', { name: 'People' })).toBeTruthy()
+    })
+
+    it('shows the round-trip toggle on Service Requests and People only', async () => {
+      await renderLoaded()
+      expect(screen.getByText('Round trip = 2 legs')).toBeTruthy()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Friendly Calls & Visits' }))
+      await waitFor(() => expect(mockRoute.query.view).toBe('friends'))
+      expect(screen.queryByText('Round trip = 2 legs')).toBeNull()
+      expect(screen.getByRole('tab', { name: 'Contact Types' })).toBeTruthy()
+      expect(screen.getByRole('tab', { name: 'Activities' })).toBeTruthy()
+
+      await fireEvent.click(screen.getByRole('button', { name: 'People' }))
+      await waitFor(() => expect(mockRoute.query.view).toBe('people'))
+      expect(screen.getByText('Round trip = 2 legs')).toBeTruthy()
+    })
+
+    it('switching program writes view and tab and keeps the range', async () => {
+      await renderLoaded()
+      await fireEvent.click(screen.getByRole('button', { name: 'Friendly Calls & Visits' }))
+      await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled())
+      expect(mockRouter.replace.mock.calls.at(-1)[0].query).toMatchObject({
+        start: '2026-01-01', end: '2026-12-31', view: 'friends', tab: 'contact-types',
+      })
+    })
+
+    it('renders Contact Types with the page chart type', async () => {
+      mockRoute.query = { ...mockRoute.query, view: 'friends', tab: 'contact-types' }
+      await renderFigures()
+      await waitFor(() => expect(chartTypes.length).toBeGreaterThan(0))
+      expect(chartTypes).toContain('pie')
+      expect(screen.getAllByText('In-Person').length).toBeGreaterThan(0)
+    })
+
+    it('renders Activities as a bar chart while the page is in Pie mode', async () => {
+      mockRoute.query = { ...mockRoute.query, view: 'friends', tab: 'activities' }
+      await renderFigures()
+      await waitFor(() => expect(chartTypes.length).toBeGreaterThan(0))
+      expect(chartTypes).toContain('bar')
+      expect(chartTypes).not.toContain('pie')
+      expect(screen.getByText('% of reports')).toBeTruthy()
+      expect(screen.getByText('A report can list several activities, so these add up to more than the total.')).toBeTruthy()
+      // Companionship 3 of 3 reports
+      expect(screen.getAllByText('Companionship').length).toBeGreaterThan(0)
+      expect(screen.getAllByText('100%').length).toBeGreaterThan(0)
+    })
+
+    it('measures Activities by time spent', async () => {
+      mockRoute.query = { ...mockRoute.query, view: 'friends', tab: 'activities' }
+      await renderFigures()
+      // PrimeVue Select opens on click and picks on mousedown
+      await fireEvent.click(document.getElementById('actMeasure'))
+      await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Time spent' }))
+      await waitFor(() => expect(screen.getByText('% of time')).toBeTruthy())
+      // Companionship 2 h 30 m; Outing 1 h of the 2 h 30 m total
+      expect(screen.getAllByText('2 h 30 m').length).toBeGreaterThan(1)
+      expect(screen.getAllByText('1 h').length).toBeGreaterThan(0)
+    })
+
+    it('says so when a Friends chart has no reports', async () => {
+      getVillageMetrics.mockResolvedValue({
+        ...BOTH,
+        friends: {
+          ...FRIENDS,
+          totals: { reports: 0, timeSpentMinutes: 0, volunteersActive: 0, membersContacted: 0 },
+          byContactType: FRIENDS.byContactType.map(e => ({ ...e, reports: 0, timeSpentMinutes: 0 })),
+          byActivity: FRIENDS.byActivity.map(e => ({ ...e, reports: 0, timeSpentMinutes: 0 })),
+          cells: [],
+        },
+      })
+      mockRoute.query = { ...mockRoute.query, view: 'friends', tab: 'contact-types' }
+      await renderFigures()
+      expect(screen.getByText('No reports in this range')).toBeTruthy()
+    })
+
+    it('lands an old ?tab=services link on Service Requests → Services', async () => {
+      mockRoute.query = { ...mockRoute.query, tab: 'services' }
+      await renderLoaded()
+      expect(screen.getByRole('tab', { name: 'Services', selected: true })).toBeTruthy()
+      expect(mockRouter.replace).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('with Friendly Calls & Visits only', () => {
+    beforeEach(() => { getVillageMetrics.mockResolvedValue(FRIENDS_ONLY) })
+
+    it('shows one figures group, no Service Requests entry and no round-trip toggle', async () => {
+      const { container } = await renderFigures()
+      const strip = container.querySelector('.summary-strip')
+      expect(within(strip).getByText('Friendly Calls & Visits')).toBeTruthy()
+      expect(within(strip).queryByText('Service Requests')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Service Requests' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'People' })).toBeTruthy()
+      expect(screen.queryByText('Round trip = 2 legs')).toBeNull()
+      expect(screen.queryByText(/Hub-cancelled/)).toBeNull()
+      // lands on the program it has
+      expect(screen.getByRole('tab', { name: 'Contact Types' })).toBeTruthy()
+    })
+
+    it('opens People without service-request data', async () => {
+      mockRoute.query = { ...mockRoute.query, view: 'people' }
+      const { container } = await renderFigures()
+      expect(screen.getByText('By member')).toBeTruthy()
+      expect(screen.getByText('By volunteer')).toBeTruthy()
+      expect(screen.queryByText('Round trip = 2 legs')).toBeNull()
+      const tables = container.querySelectorAll('.metrics-people-table')
+      expect(tables).toHaveLength(2)
+      for (const table of tables) {
+        expect(within(table).queryByText('Completed')).toBeNull()
+        expect(within(table).queryByText('Service Requests')).toBeNull()
+        expect(within(table).getByText('Time spent')).toBeTruthy()
+      }
+    })
+  })
+  describe('Download PDF', () => {
+    // jsdom cannot navigate; the anchor click is recorded instead.
+    let clickSpy
+    beforeEach(() => { clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { clickSpy.lastDownload = this.download }) })
+    afterEach(() => clickSpy.mockRestore())
+
+    // Resolves once the PDF has been built and handed to the download anchor.
+    async function downloadPdf () {
+      await fireEvent.click(screen.getByRole('button', { name: /download pdf/i }))
+      await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
+      return buildMetricsPdf.mock.calls.at(-1)[0]
+    }
+
+    it('builds both programs and the merged People tables', async () => {
+      getVillageMetrics.mockResolvedValue(BOTH)
+      await renderLoaded()
+      const report = await downloadPdf()
+      expect(report.serviceRequests.strip).toEqual({ requests: 19, completed: 14, cancelled: 5, unmatched: 0 })
+      expect(report.serviceRequests.legs).toBe(true)
+      expect(report.friends.strip.map(s => s.label)).toEqual(['Reports', 'Time spent', 'Volunteers active', 'Members contacted'])
+      expect(report.friends.views.activities.total).toBe(3)
+      expect(report.people.showServiceRequests).toBe(true)
+      expect(report.people.showFriends).toBe(true)
+      expect(report.people.members.map(r => r.fullName)).toEqual(['Ada Member'])
+      expect(report.people.members[0].completed).toBe(10)
+    })
+
+    it('captures Activities as a bar chart at bar size, whatever the page shows', async () => {
+      getVillageMetrics.mockResolvedValue(BOTH)
+      // pie mode, and the Service Requests tab on screen: no Friends chart mounted
+      await renderLoaded()
+      await downloadPdf()
+      const types = captureChart.mock.calls.map(c => c[2])
+      // categories, services, outcomes, contact types follow the page; activities is bar
+      expect(types).toEqual(['pie', 'pie', 'pie', 'pie', 'bar'])
+      const activities = captureChart.mock.calls[4]
+      expect(activities[0].map(s => s.label)).toEqual(['Companionship', 'Outing'])
+      expect(activities[1].size).toBe(BAR_WIDTH * 3)
+    })
+
+    it('charts Friendly Calls & Visits at All and Reports, not the on-screen filter', async () => {
+      getVillageMetrics.mockResolvedValue(BOTH)
+      mockRoute.query = { ...mockRoute.query, view: 'friends', tab: 'contact-types' }
+      await renderFigures()
+      // Measure: Time spent on screen; the PDF still charts Reports
+      await fireEvent.click(document.getElementById('ctMeasure'))
+      await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Time spent' }))
+      await waitFor(() => expect(screen.getAllByText('1 h 30 m').length).toBeGreaterThan(0))
+      const report = await downloadPdf()
+      expect(report.friends.views.contactTypes.rows.map(r => r.value)).toEqual([1, 2, 0])
+    })
+
+    // A friend:read-only caller used to hit a TypeError here.
+    it('builds a PDF without Service Requests for a friend:read-only caller', async () => {
+      getVillageMetrics.mockResolvedValue(FRIENDS_ONLY)
+      await renderFigures()
+      const report = await downloadPdf()
+      expect(report.serviceRequests).toBeNull()
+      expect(report.friends).not.toBeNull()
+      expect(report.people.showServiceRequests).toBe(false)
+      await expect(buildMetricsPdf.mock.results.at(-1).value).resolves.toBeInstanceOf(Uint8Array)
+      expect(clickSpy.lastDownload).toBe('testville-metrics-2026-01-01-2026-12-31.pdf')
+    })
+
+    it('builds a PDF without Friendly Calls & Visits for an sr:read-only caller', async () => {
+      await renderLoaded()
+      const report = await downloadPdf()
+      expect(report.friends).toBeNull()
+      expect(report.people.showFriends).toBe(false)
+    })
   })
 })

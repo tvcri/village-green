@@ -13,6 +13,19 @@ const props = defineProps({
   csvFilename: { type: String, default: '' },
   // 'pie' | 'bar' — bar renders horizontally (indexAxis: 'y').
   chartType: { type: String, default: 'pie' },
+  // Overlapping categories (e.g. activities, where one report lists several)
+  // do not sum to a meaningful total; the caller supplies it. Null = row sum.
+  total: { type: Number, default: null },
+  // Renders Value cells, the Total and the tooltip value. A row's own
+  // `display` wins over it.
+  formatValue: { type: Function, default: String },
+  pctHeader: { type: String, default: 'Pct' },
+  // CSV header of the Value column (the legend's own header is fixed).
+  valueHeader: { type: String, default: 'Value' },
+  // Room for a long legend (nine activities, Total, note) without scrolling.
+  tallLegend: { type: Boolean, default: false },
+  // Caption under the table.
+  note: { type: String, default: '' },
 })
 
 defineOptions({ name: 'MetricsChartCard' })
@@ -113,10 +126,16 @@ const chartData = computed(() => ({
 
 // Shared by both modes. `parsed` is a number for a pie but an object for a
 // bar, so the value is extracted by the caller.
+// A row's own pct wins: overlapping categories do not partition, so dividing
+// by the dataset sum would give the wrong share.
 function tooltipLabel (context, value) {
-  const total = context.dataset.data.reduce((sum, v) => sum + v, 0)
-  const pct = total > 0 ? Math.round((value / total) * 100) : 0
-  return `${context.label}: ${value} (${pct}%)`
+  const row = props.rows.find(r => r.label === context.label)
+  let pct = row?.pct
+  if (pct == null) {
+    const total = context.dataset.data.reduce((sum, v) => sum + v, 0)
+    pct = total > 0 ? value / total : 0
+  }
+  return `${context.label}: ${row?.display ?? props.formatValue(value)} (${Math.round(pct * 100)}%)`
 }
 
 // Chart.js has no theme awareness: its default grid is a fixed near-black at
@@ -178,7 +197,13 @@ const chartOptions = computed(() => {
           },
           scales: {
             x: {
-              ticks: { color: tickColor },
+              // A caller-supplied format (time spent) applies to the value axis
+              // too, so it never reads as raw minutes. Plain counts keep
+              // Chart.js's own tick formatting.
+              // Counts and minutes are whole numbers: no 0.5 ticks on a small chart.
+              ticks: props.formatValue === String
+                ? { color: tickColor, precision: 0 }
+                : { color: tickColor, precision: 0, callback: v => props.formatValue(v) },
               grid: { color: gridColor },
             },
             y: {
@@ -216,10 +241,18 @@ function formatPct (pct) {
 // metricsPdf.js). Rows are what's displayed — Services merges its tail into
 // "Other" and the legs toggle adjusts values, so summing rows keeps the
 // on-screen total consistent with the rows above it.
-const totalValue = computed(() => props.rows.reduce((sum, r) => sum + r.value, 0))
+const totalValue = computed(() => props.formatValue(
+  props.total ?? props.rows.reduce((sum, r) => sum + r.value, 0),
+))
+
+// Headers follow the card's measure; the defaults keep other CSVs unchanged.
+const chartColumns = computed(() => CHART_COLUMNS.map(col => ({
+  ...col,
+  header: col.key === 'value' ? props.valueHeader : col.key === 'pct' ? props.pctHeader : col.header,
+})))
 
 function onDownloadCsv () {
-  downloadCsv(toCsv(chartCsvRows(props.rows), CHART_COLUMNS), props.csvFilename)
+  downloadCsv(toCsv(chartCsvRows(props.rows), chartColumns.value), props.csvFilename)
 }
 </script>
 
@@ -229,7 +262,7 @@ function onDownloadCsv () {
       <Chart v-if="hasSlices" ref="chartRef" :type="chartType" :data="chartData" :options="chartOptions" />
       <p v-else class="empty-msg">{{ emptyMessage }}</p>
     </div>
-    <div class="legend-table-wrap">
+    <div class="legend-table-wrap" :class="{ tall: tallLegend }">
       <div v-if="csvFilename" class="legend-actions">
         <Button
           icon="pi pi-download"
@@ -245,14 +278,14 @@ function onDownloadCsv () {
             <th class="swatch-col" />
             <th>Label</th>
             <th>Value</th>
-            <th>Pct</th>
+            <th>{{ pctHeader }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.label">
             <td class="swatch-col"><span class="swatch" :style="{ backgroundColor: row.color }" /></td>
             <td>{{ row.label }}</td>
-            <td>{{ row.value }}</td>
+            <td>{{ row.display ?? formatValue(row.value) }}</td>
             <td>{{ formatPct(row.pct) }}</td>
           </tr>
         </tbody>
@@ -265,6 +298,7 @@ function onDownloadCsv () {
           </tr>
         </tfoot>
       </table>
+      <p v-if="note" class="legend-note">{{ note }}</p>
     </div>
   </div>
 </template>
@@ -355,13 +389,17 @@ function onDownloadCsv () {
 .legend-table-wrap {
   flex: 1 1 auto;
   min-width: 0;
-  max-height: 22rem; /* scrolls past ~10 rows instead of stretching the card */
+  /* Scrolls past ~10 rows instead of stretching the card. */
+  max-height: 22rem;
   overflow-y: auto;
   /* Long service-type labels can still out-width a phone. Scrolling the table
      inside its own box keeps that overflow local instead of widening the
      document — which is what was shearing the Value/Pct columns off-screen. */
   overflow-x: auto;
 }
+
+/* Nine activities plus header, Total, the CSV link and a note, no scrolling. */
+.legend-table-wrap.tall { max-height: 28rem; }
 
 .legend-actions {
   display: flex;
@@ -403,6 +441,12 @@ function onDownloadCsv () {
   border-bottom: none;
   font-weight: 600;
   padding: 0.35rem 0.5rem;
+}
+
+.legend-note {
+  margin: 0.5rem 0 0;
+  color: var(--color-text-muted, #6b7280);
+  font-size: 0.85rem;
 }
 
 .swatch-col {

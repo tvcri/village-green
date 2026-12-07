@@ -28,10 +28,19 @@ import {
   outcomesChart,
   stripStats,
 } from '../lib/metricsView.js'
+import {
+  formatMinutes,
+  friendsStrip,
+  contactTypeChart,
+  activityChart,
+  mergePeople,
+} from '../lib/friendsView.js'
+import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
+import { PROGRAM_TABS, availablePrograms, resolveView, viewQuery } from '../lib/viewState.js'
 import { dateToServiceDate } from '../../../shared/lib/civilDate.js'
 import { csvFilename } from '../lib/metricsCsv.js'
 import MetricsRangePicker from './MetricsRangePicker.vue'
-import MetricsCountTable from './MetricsCountTable.vue'
+import MetricsPeopleTable from './MetricsPeopleTable.vue'
 import MetricsSummaryStrip from './MetricsSummaryStrip.vue'
 import MetricsChartCard from './MetricsChartCard.vue'
 
@@ -92,19 +101,54 @@ function onRangeUpdate ({ start, end }) {
   router.replace({ query: { ...route.query, start, end } })
 }
 
-// ---- tab selection (URL-backed) ----
-const TAB_VALUES = ['categories', 'services', 'outcomes', 'people']
+// ---- which programs the caller may see ----
+// The API sends each program's fields only with its read permission, so the
+// response itself says which programs this page has.
+const hasSr = computed(() => !!metrics.value?.totals)
+const hasFriends = computed(() => !!metrics.value?.friends)
+const available = computed(() => ({ sr: hasSr.value, friends: hasFriends.value }))
 
-// Reads/writes ?tab=. Unknown or missing values fall back to 'categories' rather
-// than writing a correction, so a hand-typed bad value renders sanely without an
-// extra history entry. The setter spreads route.query so start/end survive.
-const tab = computed({
-  get: () => (TAB_VALUES.includes(route.query.tab) ? route.query.tab : 'categories'),
+// ---- program switch + tab selection (URL-backed) ----
+// ?view=sr|friends|people&tab=<tab>; old ?tab= links resolve to the same view
+// (viewState.js). Unknown or unavailable values fall back rather than writing a
+// correction, so a hand-typed bad value renders sanely without an extra history
+// entry. Setters spread route.query so start/end and chart survive.
+const PROGRAM_LABELS = {
+  sr: 'Service Requests',
+  friends: 'Friendly Calls & Visits',
+  people: 'People',
+}
+
+const programOptions = computed(() => availablePrograms(available.value)
+  .map(value => ({ label: PROGRAM_LABELS[value], value })))
+
+const view = computed(() => resolveView(route.query, available.value))
+
+function replaceView (program, tabValue) {
+  const query = { ...route.query, ...viewQuery(program, tabValue) }
+  if (query.tab === undefined) delete query.tab
+  router.replace({ query })
+}
+
+const program = computed({
+  get: () => view.value.program,
   set: (value) => {
-    if (!TAB_VALUES.includes(value)) return
-    router.replace({ query: { ...route.query, tab: value } })
+    if (!(value in PROGRAM_TABS) || value === view.value.program) return
+    replaceView(value, PROGRAM_TABS[value][0] ?? '')
   },
 })
+
+const tab = computed({
+  get: () => view.value.tab,
+  set: (value) => {
+    if (!PROGRAM_TABS[view.value.program].includes(value)) return
+    replaceView(view.value.program, value)
+  },
+})
+
+// Round trips only change service-request counts: the SR charts, and the
+// Completed column on People.
+const showLegs = computed(() => hasSr.value && (program.value === 'sr' || program.value === 'people'))
 
 // ---- chart type (URL-backed) ----
 const CHART_TYPE_OPTIONS = [
@@ -139,6 +183,25 @@ const categoryOptions = [
   ...Object.keys(CATEGORY_COLORS).map(c => ({ label: c, value: c })),
 ]
 
+// Friendly Calls & Visits tabs: each charts one dimension, filtered by the other.
+const ctActivity = ref('all')
+const ctMeasure = ref('reports')
+const actContactType = ref('all')
+const actMeasure = ref('reports')
+
+const MEASURE_OPTIONS = [
+  { label: 'Reports', value: 'reports' },
+  { label: 'Time spent', value: 'time' },
+]
+const activityOptions = [
+  { label: 'All activities', value: 'all' },
+  ...ACTIVITY_TYPES.map(code => ({ label: activityLabel(code), value: code })),
+]
+const contactTypeOptions = [
+  { label: 'All contact types', value: 'all' },
+  ...CONTACT_TYPES.map(type => ({ label: type, value: type })),
+]
+
 // "No completed requests in this range" / "No requests in this range" for 'all'.
 function emptyMessageFor (sel) {
   const label = sel === 'all' ? '' : `${(STATUS_LABELS[sel] ?? sel).toLowerCase()} `
@@ -148,10 +211,33 @@ function emptyMessageFor (sel) {
 // ---- derived views ----
 const hasData = computed(() => !!metrics.value)
 
-const strip = computed(() => (hasData.value ? stripStats(metrics.value, legs.value) : null))
+// The service-request figures as an object; the PDF reads this shape.
+const strip = computed(() => (hasSr.value ? stripStats(metrics.value, legs.value) : null))
+
+// Figures row: one group per program present. Never a combined figure.
+const stripGroups = computed(() => {
+  const groups = []
+  if (hasSr.value) {
+    const s = strip.value
+    groups.push({
+      label: PROGRAM_LABELS.sr,
+      accent: 'sr',
+      stats: [
+        { label: 'Requests', value: s.requests },
+        { label: 'Completed', value: s.completed },
+        { label: 'Cancelled', value: s.cancelled },
+        { label: 'Unmatched', value: s.unmatched },
+      ],
+    })
+  }
+  if (hasFriends.value) {
+    groups.push({ label: PROGRAM_LABELS.friends, accent: 'friends', stats: friendsStrip(metrics.value.friends) })
+  }
+  return groups
+})
 
 const categoryView = computed(() => {
-  if (!hasData.value) return null
+  if (!hasSr.value) return null
   return {
     ...categoryChart(metrics.value.byCategory, catStatus.value, legs.value),
     emptyMessage: emptyMessageFor(catStatus.value),
@@ -159,7 +245,7 @@ const categoryView = computed(() => {
 })
 
 const serviceView = computed(() => {
-  if (!hasData.value) return null
+  if (!hasSr.value) return null
   return {
     ...serviceChart(metrics.value.byServiceType, svcStatus.value, svcCategory.value, legs.value),
     emptyMessage: emptyMessageFor(svcStatus.value),
@@ -167,21 +253,61 @@ const serviceView = computed(() => {
 })
 
 const outcomesView = computed(() => {
-  if (!hasData.value) return null
+  if (!hasSr.value) return null
   return {
     ...outcomesChart(metrics.value.totals, legs.value),
     emptyMessage: 'No requests in this range',
   }
 })
 
+// CSV Value-column header: minutes are labeled, report counts say what they count.
+const valueHeaderFor = measure => (measure === 'time' ? 'Time spent (minutes)' : 'Reports')
+const formatFor = measure => (measure === 'time' ? formatMinutes : String)
+
+const contactTypeView = computed(() => {
+  if (!hasFriends.value) return null
+  return {
+    ...contactTypeChart(metrics.value.friends, ctActivity.value, ctMeasure.value),
+    formatValue: formatFor(ctMeasure.value),
+    valueHeader: valueHeaderFor(ctMeasure.value),
+    emptyMessage: 'No reports in this range',
+  }
+})
+
+// Not a partition: a report lists several activities, so the rows overlap.
+// Always a bar chart, with the report (or time) total supplied and the
+// percentage column labeled as a share of it rather than a slice.
+const activityView = computed(() => {
+  if (!hasFriends.value) return null
+  return {
+    ...activityChart(metrics.value.friends, actContactType.value, actMeasure.value),
+    formatValue: formatFor(actMeasure.value),
+    valueHeader: valueHeaderFor(actMeasure.value),
+    tallLegend: true,
+    pctHeader: actMeasure.value === 'time' ? '% of time' : '% of reports',
+    note: 'A report can list several activities, so these add up to more than the total.',
+    emptyMessage: 'No reports in this range',
+  }
+})
+
 // People counts are "completed" counts, so the legs bump always applies when the
-// toggle is on. Done here, not inside the (unchanged) MetricsCountTable.
+// toggle is on. Done here, before the rows meet the other program's.
 function adjustPeople (rows) {
   return rows.map(r => ({ ...r, count: r.count + (legs.value ? (r.completedRoundTrips ?? 0) : 0) }))
 }
 
-const memberRows = computed(() => (hasData.value ? adjustPeople(metrics.value.byMember) : []))
-const volunteerRows = computed(() => (hasData.value ? adjustPeople(metrics.value.byVolunteer) : []))
+// Service-request rows only, legs-adjusted, before the merge.
+const memberRows = computed(() => (hasSr.value ? adjustPeople(metrics.value.byMember ?? []) : []))
+const volunteerRows = computed(() => (hasSr.value ? adjustPeople(metrics.value.byVolunteer ?? []) : []))
+
+// The People tables: both programs, one row per person. A program the page
+// does not have is passed as null, so its columns stay hidden.
+const memberPeople = computed(() => mergePeople('member',
+  hasSr.value ? memberRows.value : null,
+  hasFriends.value ? metrics.value.friends.byMember : null))
+const volunteerPeople = computed(() => mergePeople('volunteer',
+  hasSr.value ? volunteerRows.value : null,
+  hasFriends.value ? metrics.value.friends.byVolunteer : null))
 
 // Filenames carry the filter state because the contents do: without it, four
 // downloads at different statuses all collide as one name in Downloads.
@@ -198,6 +324,10 @@ function nameFor (table, state) {
 const categoryCsvName = computed(() => nameFor('categories', catStatus.value))
 const serviceCsvName = computed(() => nameFor('services', svcStatus.value))
 const outcomesCsvName = computed(() => nameFor('outcomes', ''))
+// State: the filter when one is set, then the measure.
+const friendsState = (filter, measure) => [filter === 'all' ? '' : filter, measure].filter(Boolean).join('-')
+const contactTypeCsvName = computed(() => nameFor('contact-types', friendsState(ctActivity.value, ctMeasure.value)))
+const activityCsvName = computed(() => nameFor('activities', friendsState(actContactType.value, actMeasure.value)))
 const memberCsvName = computed(() => nameFor('members', ''))
 const volunteerCsvName = computed(() => nameFor('volunteers', ''))
 
@@ -228,8 +358,8 @@ async function chartDeps () {
 // measurements — chartSlotWidth() for width, chartDrawHeight() for height.
 const CAPTURE_SCALE = 3
 
-function captureFor (view, deps) {
-  const sized = chartType.value === 'bar'
+function captureFor (view, deps, type = chartType.value) {
+  const sized = type === 'bar'
     ? {
         ...deps,
         size: chartSlotWidth('bar') * CAPTURE_SCALE,
@@ -238,36 +368,72 @@ function captureFor (view, deps) {
         height: chartDrawHeight(view.slices.length, 'bar') * CAPTURE_SCALE,
       }
     : deps
-  return captureChart(view.slices, sized, chartType.value)
+  return captureChart(view.slices, sized, type)
+}
+
+// chartType and sliceCount ride along on each view so drawChartSection can
+// size the image the same way the capture did. sliceCount is the BAR count,
+// which differs from rows.length: Services merges its tail into a single
+// "Other" slice while the legend lists every row.
+function pdfServiceRequests (deps) {
+  if (!hasSr.value) return null
+  const cat = categoryView.value
+  const svc = serviceView.value
+  const out = outcomesView.value
+  return {
+    legs: legs.value,
+    strip: strip.value,
+    images: {
+      categories: captureFor(cat, deps),
+      services: captureFor(svc, deps),
+      outcomes: captureFor(out, deps),
+    },
+    views: {
+      categories: { rows: cat.rows, sliceCount: cat.slices.length, status: catStatus.value, emptyMessage: cat.emptyMessage, chartType: chartType.value },
+      services: { rows: svc.rows, sliceCount: svc.slices.length, status: svcStatus.value, category: svcCategory.value, emptyMessage: svc.emptyMessage, chartType: chartType.value },
+      outcomes: { rows: out.rows, sliceCount: out.slices.length, emptyMessage: out.emptyMessage, chartType: chartType.value },
+    },
+  }
+}
+
+// The PDF charts Friendly Calls & Visits at the All filter and the Reports
+// measure, whatever the tabs show. Built from the payload rather than the
+// on-screen charts, so it works when that program's tab never mounted.
+// Activities is always a bar chart, captured at bar size.
+function pdfFriends (deps) {
+  if (!hasFriends.value) return null
+  const friends = metrics.value.friends
+  const ct = contactTypeChart(friends, 'all', 'reports')
+  const act = activityChart(friends, 'all', 'reports')
+  return {
+    strip: friendsStrip(friends),
+    images: {
+      contactTypes: captureFor(ct, deps),
+      activities: captureFor(act, deps, 'bar'),
+    },
+    views: {
+      contactTypes: { rows: ct.rows, sliceCount: ct.slices.length, chartType: chartType.value, emptyMessage: 'No reports in this range' },
+      activities: { rows: act.rows, sliceCount: act.slices.length, total: act.total, emptyMessage: 'No reports in this range' },
+    },
+  }
 }
 
 async function onDownloadPdf () {
   isExporting.value = true
   try {
     const deps = await chartDeps()
-    const images = {
-      categories: captureFor(categoryView.value, deps),
-      services: captureFor(serviceView.value, deps),
-      outcomes: captureFor(outcomesView.value, deps),
-    }
-
     const bytes = await buildMetricsPdf({
       villageName: metrics.value?.villageName || 'Village',
       start: range.value.start,
       end: range.value.end,
-      legs: legs.value,
-      strip: strip.value,
-      images,
-      // chartType and sliceCount ride along on each view so drawChartSection can
-      // size the image the same way the capture did. sliceCount is the BAR
-      // count, which differs from rows.length: Services merges its tail into a
-      // single "Other" slice while the legend lists every row.
-      views: {
-        categories: { rows: categoryView.value.rows, sliceCount: categoryView.value.slices.length, status: catStatus.value, emptyMessage: categoryView.value.emptyMessage, chartType: chartType.value },
-        services: { rows: serviceView.value.rows, sliceCount: serviceView.value.slices.length, status: svcStatus.value, category: svcCategory.value, emptyMessage: serviceView.value.emptyMessage, chartType: chartType.value },
-        outcomes: { rows: outcomesView.value.rows, sliceCount: outcomesView.value.slices.length, emptyMessage: outcomesView.value.emptyMessage, chartType: chartType.value },
+      serviceRequests: pdfServiceRequests(deps),
+      friends: pdfFriends(deps),
+      people: {
+        members: memberPeople.value,
+        volunteers: volunteerPeople.value,
+        showServiceRequests: hasSr.value,
+        showFriends: hasFriends.value,
       },
-      people: { members: memberRows.value, volunteers: volunteerRows.value },
     })
 
     saveBlob(new Blob([bytes], { type: 'application/pdf' }), pdfName.value)
@@ -290,7 +456,7 @@ function saveBlob (blob, filename) {
 }
 
 // Reuses csvFilename's slug + range construction, swapping the extension —
-// so PDF, JSON and the five CSVs all carry the same village/range identity.
+// so PDF, JSON and the seven CSVs all carry the same village/range identity.
 function exportName (ext) {
   return csvFilename({
     villageName: metrics.value?.villageName || 'village',
@@ -306,7 +472,7 @@ const jsonName = computed(() => exportName('.json'))
 
 // The RAW API response, deliberately unfiltered: no status/category selection
 // and no legs doubling, because those are client-side interpretations of this
-// payload rather than part of it. The five CSVs cover the filtered views.
+// payload rather than part of it. The seven CSVs cover the filtered views; `friends` rides along in it.
 function onDownloadJson () {
   if (!metrics.value) return
   const json = JSON.stringify(metrics.value, null, 2)
@@ -338,17 +504,35 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
     <header class="metrics-header">
       <div class="header-row">
         <h1>{{ metrics?.villageName || 'Village' }} — Metrics</h1>
-        <Button
-          icon="pi pi-question-circle"
-          text
-          rounded
-          class="help-button"
-          v-tooltip.left="'About the Metrics Dashboard'"
-          aria-label="About the Metrics Dashboard"
-          @click="showDashboardHelp = true"
-        />
+        <div class="header-actions">
+          <template v-if="hasData">
+            <SelectButton
+              v-model="chartType"
+              :options="CHART_TYPE_OPTIONS"
+              optionLabel="label"
+              optionValue="value"
+              :allowEmpty="false"
+              aria-label="Chart type"
+            />
+            <SplitButton
+              icon="pi pi-file-pdf"
+              :label="isExporting ? 'Preparing…' : 'Download PDF'"
+              :disabled="isExporting"
+              :model="exportMenuItems"
+              @click="onDownloadPdf"
+            />
+          </template>
+          <Button
+            icon="pi pi-question-circle"
+            text
+            rounded
+            class="help-button"
+            v-tooltip.left="'About the Metrics Dashboard'"
+            aria-label="About the Metrics Dashboard"
+            @click="showDashboardHelp = true"
+          />
+        </div>
       </div>
-      <p class="exclusion-note">Hub-cancelled requests are excluded from all counts.</p>
       <MetricsRangePicker
         v-if="isValidRange(range)"
         :start="range.start"
@@ -361,48 +545,38 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
     <div v-if="isLoading" class="loading-state"><p>Loading metrics…</p></div>
 
     <template v-else-if="hasData">
-      <MetricsSummaryStrip :stats="strip" />
+      <MetricsSummaryStrip :groups="stripGroups" />
+      <p v-if="hasSr" class="exclusion-note">Hub-cancelled requests are excluded from Service Requests counts.</p>
 
-      <div class="controls-bar">
-        <div class="view-controls">
-          <SelectButton
-            v-model="chartType"
-            :options="CHART_TYPE_OPTIONS"
-            optionLabel="label"
-            optionValue="value"
-            :allowEmpty="false"
-            aria-label="Chart type"
-          />
-          <div class="legs-toggle">
-            <ToggleSwitch v-model="legs" inputId="legsToggle" />
-            <label for="legsToggle">Round trip = 2 legs</label>
-            <Button
-              icon="pi pi-info-circle"
-              text
-              rounded
-              severity="secondary"
-              aria-label="About round-trip ride counting"
-              @click="showLegsInfo = true"
-            />
-          </div>
-
-        </div>
-
-        <SplitButton
-          icon="pi pi-file-pdf"
-          :label="isExporting ? 'Preparing…' : 'Download PDF'"
-          :disabled="isExporting"
-          :model="exportMenuItems"
-          @click="onDownloadPdf"
+      <div class="program-nav">
+        <SelectButton
+          v-model="program"
+          class="program-switch"
+          :options="programOptions"
+          optionLabel="label"
+          optionValue="value"
+          :allowEmpty="false"
+          aria-label="Program"
         />
+        <div v-if="showLegs" class="legs-toggle">
+          <ToggleSwitch v-model="legs" inputId="legsToggle" />
+          <label for="legsToggle">Round trip = 2 legs</label>
+          <Button
+            icon="pi pi-info-circle"
+            text
+            rounded
+            severity="secondary"
+            aria-label="About round-trip ride counting"
+            @click="showLegsInfo = true"
+          />
+        </div>
       </div>
 
-      <Tabs v-model:value="tab" lazy>
+      <Tabs v-if="program === 'sr'" v-model:value="tab" lazy>
         <TabList>
           <Tab value="categories">Categories</Tab>
           <Tab value="services">Services</Tab>
           <Tab value="outcomes">Outcomes</Tab>
-          <Tab value="people">People</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="categories">
@@ -444,23 +618,86 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
           <TabPanel value="outcomes">
             <MetricsChartCard v-bind="outcomesView" :csvFilename="outcomesCsvName" :chartType="chartType" />
           </TabPanel>
+        </TabPanels>
+      </Tabs>
 
-          <TabPanel value="people">
-            <div class="people-grid">
-              <section class="metrics-section">
-                <h2>By member</h2>
-                <p class="caption">Completed requests only.</p>
-                <MetricsCountTable :rows="memberRows" nameHeader="Member" :csvFilename="memberCsvName" />
-              </section>
-              <section class="metrics-section">
-                <h2>By volunteer</h2>
-                <p class="caption">Completed requests only.</p>
-                <MetricsCountTable :rows="volunteerRows" nameHeader="Volunteer" :csvFilename="volunteerCsvName" />
-              </section>
+      <Tabs v-else-if="program === 'friends'" v-model:value="tab" lazy>
+        <TabList>
+          <Tab value="contact-types">Contact Types</Tab>
+          <Tab value="activities">Activities</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel value="contact-types">
+            <div class="panel-filters">
+              <label for="ctActivity">Activity</label>
+              <Select
+                inputId="ctActivity"
+                v-model="ctActivity"
+                :options="activityOptions"
+                optionLabel="label"
+                optionValue="value"
+              />
+              <label for="ctMeasure">Measure</label>
+              <Select
+                inputId="ctMeasure"
+                v-model="ctMeasure"
+                :options="MEASURE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+              />
             </div>
+            <MetricsChartCard v-bind="contactTypeView" :csvFilename="contactTypeCsvName" :chartType="chartType" />
+          </TabPanel>
+
+          <TabPanel value="activities">
+            <div class="panel-filters">
+              <label for="actContactType">Contact type</label>
+              <Select
+                inputId="actContactType"
+                v-model="actContactType"
+                :options="contactTypeOptions"
+                optionLabel="label"
+                optionValue="value"
+              />
+              <label for="actMeasure">Measure</label>
+              <Select
+                inputId="actMeasure"
+                v-model="actMeasure"
+                :options="MEASURE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+              />
+            </div>
+            <!-- Activities overlap, so a pie would misread them: always bars. -->
+            <MetricsChartCard v-bind="activityView" :csvFilename="activityCsvName" chartType="bar" />
           </TabPanel>
         </TabPanels>
       </Tabs>
+
+      <div v-else class="people-stack">
+        <section class="metrics-section">
+          <h2>By member</h2>
+          <p class="caption">Each row shows all of that person's activity in this range.</p>
+          <MetricsPeopleTable
+            kind="member"
+            :rows="memberPeople"
+            :showServiceRequests="hasSr"
+            :showFriends="hasFriends"
+            :csvFilename="memberCsvName"
+          />
+        </section>
+        <section class="metrics-section">
+          <h2>By volunteer</h2>
+          <p class="caption">Each row shows all of that person's activity in this range.</p>
+          <MetricsPeopleTable
+            kind="volunteer"
+            :rows="volunteerPeople"
+            :showServiceRequests="hasSr"
+            :showFriends="hasFriends"
+            :csvFilename="volunteerCsvName"
+          />
+        </section>
+      </div>
     </template>
 
     <Dialog
@@ -471,11 +708,13 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
       :breakpoints="{ '640px': '90vw' }"
     >
       <p class="help-body">
-        The Metrics Dashboard provides information about service requests,
-        outcomes, volunteers, and members for each Village. Users can view a
-        Village, choose a reporting period, explore different measures, change
-        how information is displayed, and download reports. The dashboard
-        updates automatically as new information is entered into the system.
+        The Metrics Dashboard shows a Village's Service Requests and Friendly
+        Calls &amp; Visits for a reporting period you choose. The figures at the
+        top summarize each program. Use the switch below them to choose Service
+        Requests, Friendly Calls &amp; Visits, or People, then explore the charts
+        and tables, change how they are displayed, and download reports. The
+        dashboard updates automatically as new information is entered into the
+        system.
       </p>
       <p class="help-body">
         For more details, see
@@ -483,7 +722,7 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
           How to Use the Village Metrics Dashboard
           <i class="pi pi-external-link help-link-icon" aria-hidden="true" />
         </a>
-        <span class="help-meta">(PDF, 8 pages)</span>
+        <span class="help-meta">(PDF, 8 pages) (describes the earlier layout)</span>
       </p>
     </Dialog>
 
@@ -510,27 +749,18 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
 
 <style scoped>
 .village-metrics { padding: 1rem 1.5rem; }
-.metrics-header { margin-bottom: 1.5rem; }
-.exclusion-note { color: var(--color-text-muted, #6b7280); font-size: 0.85rem; margin: 0.25rem 0 1rem; }
+.metrics-header { margin-bottom: 1rem; }
+.exclusion-note { color: var(--color-text-muted, #6b7280); font-size: 0.8rem; margin: 0 0 0.75rem; }
 .metrics-section { margin-bottom: 2rem; }
 .caption { color: var(--color-text-muted, #6b7280); font-size: 0.85rem; margin: 0 0 0.5rem; }
-/* Toggle left, Download PDF right, on one row. Wraps to two rows on narrow
-   viewports rather than crushing the toggle label. */
-.controls-bar {
+/* The program switch, then (Service Requests and People only) the round-trip
+   toggle under it, beside the tabs it affects. */
+.program-nav {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1rem;
-  margin-bottom: 1rem;
-}
-/* Groups the two view controls on the left so space-between pushes only the
-   export button right. Wraps rather than crushing on a narrow viewport. */
-.view-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
 }
 .legs-toggle {
   display: flex;
@@ -539,8 +769,9 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
 }
 .legs-toggle label { font-size: 0.9rem; cursor: pointer; }
 .legs-info-body { margin: 0; line-height: 1.5; }
-/* Title left, Help right. The h1 keeps its own margin; align to the baseline-ish
-   center so the small button sits with the heading rather than above it. */
+/* Title left; page-wide controls (Pie/Bar, Download PDF) and Help flush right.
+   Align to the center so the small help button sits with the heading rather
+   than above it. */
 .header-row {
   display: flex;
   flex-wrap: wrap;
@@ -549,6 +780,13 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
   gap: 0.5rem 1rem;
 }
 .header-row h1 { margin: 0; }
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-left: auto;
+}
 /* Deliberately understated: this is a secondary affordance next to the page
    title, not a call to action. Opacity rather than a fixed color so it stays
    correct in both themes; full strength on hover/focus keeps it discoverable.
@@ -572,15 +810,9 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
   margin-bottom: 1rem;
 }
 .panel-filters label { color: var(--color-text-muted, #6b7280); font-size: 0.85rem; }
-/* `minmax(320px, ...)` is a hard floor: on a 320-390px viewport the 320px track
-   plus the page's own horizontal padding overflowed the screen. min() lets the
-   track collapse to the available width on a phone while still giving two
-   columns the moment there is room for them. */
-.people-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: 1.5rem;
-}
+/* Stacked, not side by side: each table carries both programs' columns.
+   min-width: 0 lets a wide table scroll inside its own wrapper on a phone. */
+.people-stack { min-width: 0; }
 .loading-state { padding: 2rem; }
 
 @media (max-width: 640px) {
