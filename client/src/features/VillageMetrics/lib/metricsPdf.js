@@ -205,7 +205,7 @@ async function drawChartSection (pdf, page, fonts, title, subtitle, image, view,
 // Full-width tables, one row per person, every row: the PDF lists everyone
 // (Carl, 2026-12-05 — with two programs there is no sound basis for a top N).
 // Rows arrive from friendsView.mergePeople, already in name order. A null cell
-// is no activity in that program and prints as a dash, as on screen.
+// is no activity in that program and prints as a middle dot, as on screen.
 
 const PEOPLE_ROW_H = 13
 // First row baseline, measured down from the card's padded top: title (11pt),
@@ -464,7 +464,7 @@ export async function buildMetricsPdf (report) {
   // People section carries the same round-trip wording whenever it shows it.
   const peopleNote = [
     show.showServiceRequests ? roundTripNote(sr?.legs) : '',
-    show.showServiceRequests && show.showFriends ? 'A dash means no activity in that program.' : '',
+    show.showServiceRequests && show.showFriends ? 'A dot (·) means no activity in that program.' : '',
   ].filter(Boolean).join('  ·  ')
   flow.ensure(SECTION_HEAD_H + PEOPLE_CHROME + PEOPLE_MIN_ROWS * PEOPLE_ROW_H)
   flow.y = drawSectionHeading(flow.page, fonts, 'People', peopleNote, flow.y)
