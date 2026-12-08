@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatMinutes, friendsStrip, contactTypeChart, activityChart, mergePeople } from './friendsView.js'
+import { formatMinutes, friendsStrip, contactTypeChart, activityChart, mergePeople, sortPeople } from './friendsView.js'
 
 const totals0 = { reports: 0, timeSpentMinutes: 0, volunteersActive: 0, membersContacted: 0 }
 const quahog = {
@@ -138,5 +138,51 @@ describe('mergePeople', () => {
       [{ personId: '3', fullName: 'Cole, Cy', count: 1, completedRoundTrips: 0 }, { personId: '1', fullName: 'Arden, Ann', count: 1, completedRoundTrips: 0 }],
       [{ personId: '2', fullName: 'Birch, Bo', contacts: 1, timeSpentMinutes: 5, volunteers: [] }])
     expect(rows.map(r => r.fullName)).toEqual(['Arden, Ann', 'Birch, Bo', 'Cole, Cy'])
+  })
+})
+
+describe('sortPeople', () => {
+  // Name order, as mergePeople hands it over. Birch and Dale tie on time.
+  const ROWS = [
+    { personId: '1', fullName: 'Arden, Ann', completed: 5, timeSpentMinutes: 90 },
+    { personId: '2', fullName: 'Birch, Bo', completed: null, timeSpentMinutes: 30 },
+    { personId: '3', fullName: 'Cole, Cy', completed: 12, timeSpentMinutes: null },
+    { personId: '4', fullName: 'Dale, Di', completed: 3, timeSpentMinutes: 30 },
+    { personId: '5', fullName: 'Eads, Ed', completed: null, timeSpentMinutes: 0 },
+  ]
+  const names = rows => rows.map(r => r.fullName)
+
+  it('sorts a number field ascending with null rows last', () => {
+    expect(sortPeople(ROWS, 'completed', 1).map(r => r.completed)).toEqual([3, 5, 12, null, null])
+  })
+
+  it('sorts a number field descending with null rows still last', () => {
+    expect(sortPeople(ROWS, 'completed', -1).map(r => r.completed)).toEqual([12, 5, 3, null, null])
+  })
+
+  it('keeps ties, null rows included, in the incoming name order', () => {
+    expect(names(sortPeople(ROWS, 'timeSpentMinutes', 1))).toEqual(['Eads, Ed', 'Birch, Bo', 'Dale, Di', 'Arden, Ann', 'Cole, Cy'])
+    expect(names(sortPeople(ROWS, 'timeSpentMinutes', -1))).toEqual(['Arden, Ann', 'Birch, Bo', 'Dale, Di', 'Eads, Ed', 'Cole, Cy'])
+    expect(names(sortPeople(ROWS, 'completed', -1)).slice(3)).toEqual(['Birch, Bo', 'Eads, Ed'])
+  })
+
+  it('sorts names either way', () => {
+    const shuffled = [ROWS[2], ROWS[0], ROWS[4], ROWS[1], ROWS[3]]
+    expect(names(sortPeople(shuffled, 'fullName', 1))).toEqual(names(ROWS))
+    expect(names(sortPeople(shuffled, 'fullName', -1))).toEqual(names(ROWS).reverse())
+  })
+
+  it('returns the rows as given when there is no sort field', () => {
+    const shuffled = [ROWS[2], ROWS[0], ROWS[4]]
+    const out = sortPeople(shuffled, null, null)
+    expect(out).toEqual(shuffled)
+    expect(out).not.toBe(shuffled)
+  })
+
+  it('never mutates its input', () => {
+    const input = [...ROWS]
+    const out = sortPeople(input, 'completed', -1)
+    expect(input).toEqual(ROWS)
+    expect(out).not.toBe(input)
   })
 })

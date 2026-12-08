@@ -7,7 +7,7 @@ import Row from 'primevue/row'
 import Button from 'primevue/button'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 import { peopleColumns } from '../lib/metricsCsv.js'
-import { formatMinutes } from '../lib/friendsView.js'
+import { formatMinutes, sortPeople } from '../lib/friendsView.js'
 
 // One People table (By member or By volunteer) carrying both programs'
 // columns, each group headed with its program name. Rows come from
@@ -23,6 +23,15 @@ const props = defineProps({
 
 defineOptions({ name: 'MetricsPeopleTable' })
 
+// The sort is the parent's, so the PDF can print the rows in the order the
+// page shows them. null field = unsorted (name order).
+const sortField = defineModel('sortField', { type: String, default: null })
+const sortOrder = defineModel('sortOrder', { type: Number, default: null })
+
+// One comparator for the screen and the PDF: sortPeople orders the rows, and
+// the DataTable is lazy so it only shows that order and draws the header icons.
+const sortedRows = computed(() => sortPeople(props.rows, sortField.value, sortOrder.value))
+
 const LABELS = {
   member: { name: 'Member', friendsCount: 'Contacts' },
   volunteer: { name: 'Volunteer', friendsCount: 'Reports' },
@@ -32,10 +41,10 @@ const labels = computed(() => LABELS[props.kind])
 const dash = value => (value == null ? '·' : String(value))
 const time = value => (value == null ? '·' : formatMinutes(value))
 
-// Exports the complete row set: the PDF is the summary, the CSV is the record.
+// Exports every row, in the order the table shows them (as the PDF does).
 function onDownloadCsv () {
   const columns = peopleColumns(props.kind, { serviceRequests: props.showServiceRequests, friends: props.showFriends })
-  downloadCsv(toCsv(props.rows, columns), props.csvFilename)
+  downloadCsv(toCsv(sortedRows.value, columns), props.csvFilename)
 }
 </script>
 
@@ -50,10 +59,14 @@ function onDownloadCsv () {
         @click="onDownloadCsv"
       />
     </div>
-    <!-- Sorting relies on PrimeVue's default nullSortOrder (1): an empty value
-         sorts after every number in both directions, so · rows stay last. -->
+    <!-- lazy: PrimeVue does not sort; it reports header clicks through
+         v-model:sortField/sortOrder and sortPeople does the ordering, with ·
+         rows last in both directions. -->
     <DataTable
-      :value="rows"
+      v-model:sortField="sortField"
+      v-model:sortOrder="sortOrder"
+      :value="sortedRows"
+      lazy
       dataKey="personId"
       class="metrics-people-table"
     >

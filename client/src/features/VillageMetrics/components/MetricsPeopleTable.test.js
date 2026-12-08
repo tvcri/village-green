@@ -95,6 +95,21 @@ describe('MetricsPeopleTable', () => {
     await waitFor(() => expect(column(container, 'col-time')).toEqual(['41 h 30 m', '1 h 30 m', '0 m', '·']))
   })
 
+  it('emits the sort it shows, so the parent can print the same order', async () => {
+    const { emitted } = mountTable()
+    await fireEvent.click(screen.getByText('Time spent'))
+    await fireEvent.click(screen.getByText('Time spent'))
+    expect(emitted()['update:sortField']).toEqual([['timeSpentMinutes']]) // unchanged on the second click
+    expect(emitted()['update:sortOrder']).toEqual([[1], [-1]])
+  })
+
+  it('shows a sort the parent sets, header icon included', async () => {
+    const { container } = mountTable({ sortField: 'completed', sortOrder: -1 })
+    expect(column(container, 'col-completed')).toEqual(['12', '5', '3', '·'])
+    const th = screen.getByText('Completed').closest('th')
+    expect(th.getAttribute('aria-sort')).toBe('descending')
+  })
+
   it('shows nobody from the other side: no expander, no count', () => {
     const { container } = mountTable()
     expect(container.querySelector('.p-datatable-row-toggle-button, .p-datatable-row-expansion')).toBeNull()
@@ -119,6 +134,16 @@ describe('MetricsPeopleTable', () => {
       '"Birch, Bo",,6,2490',
       '"Cole, Cy",12,,',
       '"Dale, Di",3,1,0',
+    ])
+    spy.mockRestore()
+  })
+
+  it('exports rows in the order the table is sorted, · rows last', async () => {
+    const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
+    mountTable({ sortField: 'timeSpentMinutes', sortOrder: -1 })
+    await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
+    expect(spy.mock.calls[0][0].split('\n').slice(1).map(line => line.split('",')[0])).toEqual([
+      '"Birch, Bo', '"Arden, Ann', '"Dale, Di', '"Cole, Cy',
     ])
     spy.mockRestore()
   })

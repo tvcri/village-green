@@ -204,8 +204,9 @@ async function drawChartSection (pdf, page, fonts, title, subtitle, image, view,
 // ---- People ----
 // Full-width tables, one row per person, every row: the PDF lists everyone
 // (Carl, 2026-12-05 — with two programs there is no sound basis for a top N).
-// Rows arrive from friendsView.mergePeople, already in name order. A null cell
-// is no activity in that program and prints as a middle dot, as on screen.
+// Rows arrive in the page's order: friendsView.sortPeople applies the sort the
+// user set on People (name order when none). A null cell is no activity in
+// that program and prints as a middle dot, as on screen.
 
 const PEOPLE_ROW_H = 13
 // First row baseline, measured down from the card's padded top: title (11pt),

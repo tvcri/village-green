@@ -115,3 +115,21 @@ export function mergePeople (kind, srRows, friendRows) {
   }
   return [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName))
 }
+
+// The People tables' sort, for the screen and the PDF alike, so the two
+// cannot disagree. field is fullName, completed, friendsCount or
+// timeSpentMinutes; a null field leaves the rows as given (name order, from
+// mergePeople). order is 1 or -1. A null cell (·) sorts last in both
+// directions. Array sort is stable, so ties keep the incoming name order.
+// Returns a new array; the input is never mutated.
+export function sortPeople (rows, field, order) {
+  if (!field) return [...rows]
+  const dir = order === -1 ? -1 : 1
+  return [...rows].sort((a, b) => {
+    const x = a[field]
+    const y = b[field]
+    if (x == null || y == null) return (x == null) - (y == null)
+    const cmp = field === 'fullName' ? x.localeCompare(y) : x - y
+    return cmp * dir
+  })
+}

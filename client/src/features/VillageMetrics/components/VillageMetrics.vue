@@ -34,6 +34,7 @@ import {
   contactTypeChart,
   activityChart,
   mergePeople,
+  sortPeople,
 } from '../lib/friendsView.js'
 import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
 import { CHART_TYPE_OPTIONS, PROGRAM_TABS, availablePrograms, resolveView, viewQuery } from '../lib/viewState.js'
@@ -305,6 +306,14 @@ const volunteerPeople = computed(() => mergePeople('volunteer',
   hasSr.value ? volunteerRows.value : null,
   hasFriends.value ? metrics.value.friends.byVolunteer : null))
 
+// Each People table's sort, held here so the PDF prints the rows in the order
+// the page shows them. Plain refs, like the other view state: a sort survives a
+// switch to another program, and a PDF downloaded from there uses it too.
+const memberSort = ref({ field: null, order: null })
+const volunteerSort = ref({ field: null, order: null })
+const sortedMemberPeople = computed(() => sortPeople(memberPeople.value, memberSort.value.field, memberSort.value.order))
+const sortedVolunteerPeople = computed(() => sortPeople(volunteerPeople.value, volunteerSort.value.field, volunteerSort.value.order))
+
 // Filenames carry the filter state because the contents do: without it, four
 // downloads at different statuses all collide as one name in Downloads.
 function nameFor (table, state) {
@@ -425,8 +434,8 @@ async function onDownloadPdf () {
       serviceRequests: pdfServiceRequests(deps),
       friends: pdfFriends(deps),
       people: {
-        members: memberPeople.value,
-        volunteers: volunteerPeople.value,
+        members: sortedMemberPeople.value,
+        volunteers: sortedVolunteerPeople.value,
         showServiceRequests: hasSr.value,
         showFriends: hasFriends.value,
       },
@@ -707,6 +716,8 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
           <h2>By member</h2>
           <p class="caption">Each row shows all of that person's activity in this range.</p>
           <MetricsPeopleTable
+            v-model:sortField="memberSort.field"
+            v-model:sortOrder="memberSort.order"
             kind="member"
             :rows="memberPeople"
             :showServiceRequests="hasSr"
@@ -718,6 +729,8 @@ const GUIDE_URL = `${globalThis.VG?.Env?.pathPrefix ?? '/'}guides/village-metric
           <h2>By volunteer</h2>
           <p class="caption">Each row shows all of that person's activity in this range.</p>
           <MetricsPeopleTable
+            v-model:sortField="volunteerSort.field"
+            v-model:sortOrder="volunteerSort.order"
             kind="volunteer"
             :rows="volunteerPeople"
             :showServiceRequests="hasSr"

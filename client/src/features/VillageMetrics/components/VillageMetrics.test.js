@@ -737,6 +737,43 @@ describe('VillageMetrics container', () => {
       expect(report.people.members[0].completed).toBe(10)
     })
 
+    it('prints the People tables in the order the page shows them', async () => {
+      getVillageMetrics.mockResolvedValue({
+        ...BOTH,
+        friends: {
+          ...FRIENDS,
+          byMember: [
+            { personId: 1, fullName: 'Ada Member', contacts: 3, timeSpentMinutes: 150, volunteers: [] },
+            { personId: 5, fullName: 'Cal Caller', contacts: 2, timeSpentMinutes: 45, volunteers: [] },
+            { personId: 6, fullName: 'Dot Dialer', contacts: 1, timeSpentMinutes: 300, volunteers: [] },
+          ],
+        },
+      })
+      mockRoute.query = { start: '2026-01-01', end: '2026-12-31', view: 'people' }
+      const { container } = await renderLoaded()
+      const memberTable = container.querySelectorAll('.metrics-people-table')[0]
+      const shown = () => [...memberTable.querySelectorAll('tbody tr td:first-child')].map(td => td.textContent.trim())
+
+      // No sort: name order, on screen and in the PDF.
+      expect((await downloadPdf()).people.members.map(r => r.fullName)).toEqual(['Ada Member', 'Cal Caller', 'Dot Dialer'])
+
+      // Completed descending: Ada (10) first, the two · rows after in name order.
+      await fireEvent.click(within(memberTable).getByText('Completed'))
+      await fireEvent.click(within(memberTable).getByText('Completed'))
+      await waitFor(() => expect(shown()).toEqual(['Ada Member', 'Cal Caller', 'Dot Dialer']))
+      // Time spent descending.
+      await fireEvent.click(within(memberTable).getByText('Time spent'))
+      await fireEvent.click(within(memberTable).getByText('Time spent'))
+      await waitFor(() => expect(shown()).toEqual(['Dot Dialer', 'Ada Member', 'Cal Caller']))
+      // downloadPdf waits on createObjectURL: clear the first download's call.
+      URL.createObjectURL.mockClear()
+      buildMetricsPdf.mockClear()
+      const report = await downloadPdf()
+      expect(report.people.members.map(r => r.fullName)).toEqual(shown())
+      // The volunteer table keeps its own (unset) sort.
+      expect(report.people.volunteers.map(r => r.fullName)).toEqual(['Bob Volunteer'])
+    })
+
     it('captures Activities as a bar chart at bar size, whatever the page shows', async () => {
       getVillageMetrics.mockResolvedValue(BOTH)
       // pie mode, and the Service Requests tab on screen: no Friends chart mounted
