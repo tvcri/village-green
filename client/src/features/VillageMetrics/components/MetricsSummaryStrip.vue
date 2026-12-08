@@ -98,4 +98,37 @@ defineOptions({ name: 'MetricsSummaryStrip' })
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* Phones: each group becomes a header row plus a 2×2 grid of tiles. In the row
+   layout a tile's basis is its own content, so once the group is narrower than
+   its content every tile shrinks and the widest value ("471 h 15 m") paints
+   over the next tile. Measured on the 2026-12-07 prod dump, that starts at a
+   ~508px viewport; a hypothetical "12,345 h 59 m" at ~545px. 640 clears both and
+   matches the rest of VillageMetrics. A media query, not a container query: see
+   the note at the bottom of MetricsChartCard.vue. Never ellipsize the value. */
+@media (max-width: 640px) {
+  .stat-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .group-label {
+    grid-column: 1 / -1;
+    max-width: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-default, #e5e7eb);
+  }
+
+  /* Children: the label is 1, the tiles 2 onward. Even children sit in the left
+     column; rows after the first get a top rule (robust to any tile count). */
+  .stat { border-right: 0; }
+  .stat:nth-child(even) { border-right: 1px solid var(--color-border-default, #e5e7eb); }
+  .stat:nth-child(n + 4) { border-top: 1px solid var(--color-border-default, #e5e7eb); }
+  /* An odd last tile spans the row rather than leaving an empty cell. Today
+     both groups always have four. */
+  .stat:last-child:nth-child(even) {
+    grid-column: 1 / -1;
+    border-right: 0;
+  }
+}
 </style>
