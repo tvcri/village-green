@@ -131,7 +131,7 @@ test('sr:write is federation-only: sc and staff can create, board cannot', async
 
 test('member:read_financial: role 3 and staff see dues fields; roles 1/2, board, sc do not', async () => {
   // Observable via getPerson?projection=member — financial keys
-  // (householdDues, quickbooksKey) are projected only with the permission.
+  // (householdDues, duesLevel, quickbooksKey) are projected only with the permission.
   const expectations = [
     ['owner_v1', true],
     ['full_v1', false],
@@ -148,6 +148,8 @@ test('member:read_financial: role 3 and staff see dues fields; roles 1/2, board,
     assert.ok(json.member, `${key}: member block present`)
     assert.equal('householdDues' in json.member, canSeeFinancial,
       `${key}: householdDues ${canSeeFinancial ? 'projected' : 'withheld'}`)
+    assert.equal('duesLevel' in json.member, canSeeFinancial,
+      `${key}: duesLevel ${canSeeFinancial ? 'projected' : 'withheld'}`)
     assert.equal('quickbooksKey' in json.member, canSeeFinancial,
       `${key}: quickbooksKey ${canSeeFinancial ? 'projected' : 'withheld'}`)
   }
