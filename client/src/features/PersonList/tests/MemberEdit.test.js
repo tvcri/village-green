@@ -343,4 +343,133 @@ describe('MemberEdit', () => {
     })
   })
 
+  describe('dues level', () => {
+    const open = async (over = {}) => {
+      getPerson.mockResolvedValueOnce({
+        personId: '5', fullName: 'Smith, Alice', village: { villageId: '1' },
+        member: {
+          memberNumber: 'M100', memberLevel: 'Primary', status: 'Active', joinDate: '2024-01-01',
+          householdSize: 1, householdDues: 10, duesLevel: null, circlePreferences: [], ...over,
+        },
+      })
+      render(MemberEdit, { global: globalOpts })
+      await screen.findByDisplayValue('M100')
+    }
+    const input = id => document.querySelector(`#${id} input`)
+    const type = async (id, value) => {
+      const el = input(id)
+      await fireEvent.focus(el)
+      await fireEvent.update(el, value)
+      await fireEvent.blur(el)
+    }
+    const pick = async (level) => {
+      await fireEvent.click(document.querySelector('#duesLevel [role=combobox]'))
+      await fireEvent.mouseDown(screen.getByRole('option', { name: level }))
+    }
+    const save = async () => {
+      await fireEvent.click(screen.getByText('Save'))
+      await waitFor(() => expect(patchMember).toHaveBeenCalled())
+      return patchMember.mock.calls[0][1]
+    }
+
+    it('picking a level fills in dues and saves both', async () => {
+      await open()
+      await pick('Standard')
+      expect(input('householdDues').value).toBe('$40.00')
+      expect(await save()).toEqual({ duesLevel: 'Standard', householdDues: 40 })
+    })
+
+    it('staff can change the filled amount', async () => {
+      await open()
+      await pick('Standard')
+      await type('householdDues', '$35.00')
+      expect((await save()).householdDues).toBe(35)
+    })
+
+    it('moving from an individual to a dual household refills dues', async () => {
+      await open({ duesLevel: 'Standard', householdDues: 40 })
+      await type('householdSize', '2')
+      expect(await save()).toEqual({ householdSize: 2, householdDues: 60 })
+    })
+
+    it('a size change within a dual household keeps an adjusted amount', async () => {
+      await open({ duesLevel: 'Standard', householdSize: 2, householdDues: 50 })
+      await type('householdSize', '3')
+      expect(await save()).toEqual({ householdSize: 3 })
+    })
+
+    it('tabbing through household size keeps an adjusted amount', async () => {
+      await open({ duesLevel: 'Standard', householdDues: 35 })
+      await fireEvent.focus(input('householdSize'))
+      await fireEvent.blur(input('householdSize'))
+      expect(input('householdDues').value).toBe('$35.00')
+    })
+
+    it('opening and saving a record never changes dues', async () => {
+      await open({ duesLevel: 'Standard', householdDues: 35 })
+      await fireEvent.update(screen.getByDisplayValue('M100'), 'M101')
+      expect(await save()).toEqual({ memberNumber: 'M101' })
+    })
+
+    it('asks for a blank household size, then fills in dues once it is entered', async () => {
+      await open({ householdSize: null })
+      await pick('Standard')
+      expect(screen.getByText('Enter household size first')).toBeInTheDocument()
+      expect(input('householdDues').value).toBe('$10.00')
+      await type('householdSize', '1')
+      expect(screen.queryByText('Enter household size first')).toBeNull()
+      expect(await save()).toEqual({ householdSize: 1, duesLevel: 'Standard', householdDues: 40 })
+    })
+
+    it('Membership Assistance leaves dues alone', async () => {
+      await open()
+      await pick('Membership Assistance')
+      expect(await save()).toEqual({ duesLevel: 'Membership Assistance' })
+    })
+
+    it('clearing the level leaves dues alone', async () => {
+      await open({ duesLevel: 'Standard', householdDues: 40 })
+      await fireEvent.click(document.querySelector('#duesLevel .p-select-clear-icon'))
+      expect(await save()).toEqual({ duesLevel: null })
+    })
+
+    it('offers the current rate when dues differ from it', async () => {
+      await open({ duesLevel: 'Standard', householdDues: 35 })
+      expect(screen.getByText(/Current rate: \$40/)).toBeInTheDocument()
+      await fireEvent.click(screen.getByRole('button', { name: 'Use' }))
+      expect(screen.queryByText(/Current rate/)).toBeNull()
+      expect(await save()).toEqual({ householdDues: 40 })
+    })
+
+    it.each([
+      ['dues match it', { duesLevel: 'Standard', householdDues: 40 }],
+      ['there is no level', { duesLevel: null, householdDues: 10 }],
+      ['the level is Membership Assistance', { duesLevel: 'Membership Assistance', householdDues: 10 }],
+    ])('shows no current rate when %s', async (_, over) => {
+      await open(over)
+      expect(screen.queryByText(/Current rate/)).toBeNull()
+    })
+
+    const secondary = { memberLevel: 'Secondary', primaryPerson: { personId: '9', fullName: 'Smith, Bob' } }
+    const note = "Dues are kept on the Primary member's record."
+
+    it('a Secondary gets a note instead of the dues fields', async () => {
+      await open({ ...secondary, householdDues: null })
+      expect(screen.getByText(note)).toBeInTheDocument()
+      expect(document.querySelector('#duesLevel')).toBeNull()
+      expect(document.querySelector('#householdDues')).toBeNull()
+    })
+
+    it('a Secondary with their own amount still sees it', async () => {
+      await open({ ...secondary, householdDues: 15 })
+      expect(screen.getByText(note)).toBeInTheDocument()
+      expect(input('householdDues').value).toBe('$15.00')
+      expect(document.querySelector('#duesLevel')).not.toBeNull()
+    })
+
+    it('a Primary gets no note', async () => {
+      await open()
+      expect(screen.queryByText(note)).toBeNull()
+    })
+  })
 })

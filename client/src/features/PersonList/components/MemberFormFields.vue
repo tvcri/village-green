@@ -1,7 +1,8 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
+import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
@@ -9,6 +10,7 @@ import IftaLabel from 'primevue/iftalabel'
 import AutoComplete from 'primevue/autocomplete'
 import { getVillageMembers } from '../../MemberList/api/memberApi.js'
 import { uncertainText as sharedUncertainText } from '../lib/uncertainText.js'
+import { DUES_LEVELS, currentRate, householdKind } from '../lib/duesLevels.js'
 import RoleStatusRow from './RoleStatusRow.vue'
 
 const props = defineProps({
@@ -32,6 +34,7 @@ const primaryPersonId = defineModel('primaryPersonId')
 const joinDate = defineModel('joinDate')
 const dropReasonId = defineModel('dropReasonId')
 const householdSize = defineModel('householdSize')
+const duesLevel = defineModel('duesLevel')
 const householdDues = defineModel('householdDues')
 const quickbooksKey = defineModel('quickbooksKey')
 const printedNewsletter = defineModel('printedNewsletter')
@@ -58,6 +61,44 @@ function edited (field) {
   delete props.errors[field]
   emit('edited', field)
 }
+
+// Dues follow the level only when the user changes the level or moves between an
+// individual and a dual household. These are field handlers, not watchers,
+// because a watcher would also run when the record loads and overwrite the
+// stored amount. Comparing the household kind matters too: InputNumber emits on
+// blur, so tabbing through the field must not undo an amount staff adjusted.
+const rate = computed(() => currentRate(duesLevel.value, householdSize.value))
+// The level has a price, but not knowing the household size leaves it undecided.
+const sizeNeeded = computed(() => !householdKind(householdSize.value) && currentRate(duesLevel.value, 1) !== null)
+const rateDiffers = computed(() => rate.value !== null && rate.value !== householdDues.value)
+
+function onDuesLevel (level) {
+  duesLevel.value = level
+  edited('duesLevel')
+  fillDues(currentRate(level, householdSize.value))
+}
+
+function onHouseholdSize (size) {
+  const kindChanged = householdKind(size) !== householdKind(householdSize.value)
+  householdSize.value = size
+  edited('householdSize')
+  if (kindChanged) fillDues(currentRate(duesLevel.value, size))
+}
+
+function fillDues (amount) {
+  if (amount === null) return
+  householdDues.value = amount
+  edited('householdDues')
+}
+
+function formatRate (amount) {
+  return amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', trailingZeroDisplay: 'stripIfInteger' })
+}
+
+// Household dues live on the Primary's record. A Secondary who still has an
+// amount or level of their own keeps the fields, so no stored value is hidden.
+const isSecondary = computed(() => memberLevel.value === 'Secondary')
+const showDues = computed(() => !isSecondary.value || householdDues.value != null || !!duesLevel.value)
 
 function uncertainText (field) { return sharedUncertainText(props.uncertain, field) }
 
@@ -157,21 +198,36 @@ watch(memberLevel, (level) => {
 
     <div class="form-field">
       <IftaLabel>
-        <InputNumber id="householdSize" v-model="householdSize" :min="0" show-buttons class="w-full" @update:modelValue="edited('householdSize')" />
+        <InputNumber id="householdSize" :model-value="householdSize" :min="0" show-buttons class="w-full" @update:model-value="onHouseholdSize" />
         <label for="householdSize">Household Size
           <i v-if="uncertain.householdSize" class="pi pi-exclamation-triangle uncertain-icon" v-tooltip.top="uncertainText('householdSize')" />
         </label>
       </IftaLabel>
     </div>
 
-    <div class="form-field">
+    <div v-if="showDues" class="form-field">
+      <IftaLabel>
+        <Select id="duesLevel" :model-value="duesLevel" :options="DUES_LEVELS" placeholder="Select dues level"
+                show-clear class="w-full" @update:model-value="onDuesLevel" />
+        <label for="duesLevel">Dues Level</label>
+      </IftaLabel>
+      <small v-if="sizeNeeded" class="field-hint">Enter household size first</small>
+    </div>
+
+    <div v-if="showDues" class="form-field">
       <IftaLabel>
         <InputNumber id="householdDues" v-model="householdDues" mode="currency" currency="USD" class="w-full" @update:modelValue="edited('householdDues')" />
         <label for="householdDues">Household Dues
           <i v-if="uncertain.householdDues" class="pi pi-exclamation-triangle uncertain-icon" v-tooltip.top="uncertainText('householdDues')" />
         </label>
       </IftaLabel>
+      <small v-if="rateDiffers" class="field-hint">
+        Current rate: {{ formatRate(rate) }}
+        <Button type="button" label="Use" link class="use-rate" @click="fillDues(rate)" />
+      </small>
     </div>
+
+    <small v-if="isSecondary" class="field-hint dues-note">Dues are kept on the Primary member's record.</small>
 
     <div class="form-field">
       <IftaLabel>
@@ -276,6 +332,16 @@ watch(memberLevel, (level) => {
 
 .notes-section .form-field {
   grid-column: span 2;
+}
+
+.use-rate {
+  padding: 0 0.25rem;
+  font-size: inherit;
+}
+
+.dues-note {
+  align-self: center;
+  margin-top: 0;
 }
 
 .checkbox-field {
