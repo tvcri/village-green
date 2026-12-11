@@ -451,7 +451,7 @@ describe('MemberEdit', () => {
     })
 
     const secondary = { memberLevel: 'Secondary', primaryPerson: { personId: '9', fullName: 'Smith, Bob' } }
-    const note = "Dues are kept on the Primary member's record."
+    const note = "Dues are kept on the Primary member's record. If the Primary is no longer a member, change this person's Member Level to Primary."
 
     it('a Secondary gets a note instead of the dues fields', async () => {
       await open({ ...secondary, householdDues: null })
@@ -465,6 +465,25 @@ describe('MemberEdit', () => {
       expect(screen.getByText(note)).toBeInTheDocument()
       expect(input('householdDues').value).toBe('$15.00')
       expect(document.querySelector('#duesLevel')).not.toBeNull()
+    })
+
+    // Typed dues commit on blur, which a click on Save triggers on mouse-down.
+    // Anything that appears or disappears then moves Save before mouse-up, and
+    // the browser drops the click. jsdom has no layout, so these pin the
+    // structure; verify-dues-level.js does the real click.
+    it('keeps the hint lines in place whether or not they say anything', async () => {
+      await open({ duesLevel: 'Standard', householdDues: 40 })
+      expect(document.querySelectorAll('.hint-line')).toHaveLength(2)
+      await type('householdDues', '$35.00')
+      expect(screen.getByText(/Current rate/).closest('.hint-line')).not.toBeNull()
+      expect(document.querySelectorAll('.hint-line')).toHaveLength(2)
+    })
+
+    it('clearing the only amount of a Secondary does not remove the fields', async () => {
+      await open({ ...secondary, householdDues: 15 })
+      await type('householdDues', '')
+      expect(input('householdDues')).not.toBeNull()
+      expect(await save()).toEqual({ householdDues: null })
     })
 
     it('a Primary gets no note', async () => {

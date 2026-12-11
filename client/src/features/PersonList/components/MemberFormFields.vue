@@ -98,7 +98,13 @@ function formatRate (amount) {
 // Household dues live on the Primary's record. A Secondary who still has an
 // amount or level of their own keeps the fields, so no stored value is hidden.
 const isSecondary = computed(() => memberLevel.value === 'Secondary')
-const showDues = computed(() => !isSecondary.value || householdDues.value != null || !!duesLevel.value)
+// Once shown they stay: clearing the amount must not remove the fields, because
+// that moves Save out from under the click that blurred the input.
+const hadOwnDues = ref(false)
+watch(() => householdDues.value != null || !!duesLevel.value, (has) => {
+  if (has) hadOwnDues.value = true
+}, { immediate: true })
+const showDues = computed(() => !isSecondary.value || hadOwnDues.value)
 
 function uncertainText (field) { return sharedUncertainText(props.uncertain, field) }
 
@@ -211,7 +217,10 @@ watch(memberLevel, (level) => {
                 show-clear class="w-full" @update:model-value="onDuesLevel" />
         <label for="duesLevel">Dues Level</label>
       </IftaLabel>
-      <small v-if="sizeNeeded" class="field-hint">Enter household size first</small>
+      <!-- Both hint lines keep their space when empty. A typed amount commits on
+           blur, on the mouse-down of a click on Save; a line appearing then would
+           push Save away before mouse-up, and the browser would drop the click. -->
+      <small class="field-hint hint-line"><template v-if="sizeNeeded">Enter household size first</template></small>
     </div>
 
     <div v-if="showDues" class="form-field">
@@ -221,13 +230,15 @@ watch(memberLevel, (level) => {
           <i v-if="uncertain.householdDues" class="pi pi-exclamation-triangle uncertain-icon" v-tooltip.top="uncertainText('householdDues')" />
         </label>
       </IftaLabel>
-      <small v-if="rateDiffers" class="field-hint">
-        Current rate: {{ formatRate(rate) }}
-        <Button type="button" label="Use" link class="use-rate" @click="fillDues(rate)" />
+      <small class="field-hint hint-line">
+        <template v-if="rateDiffers">
+          Current rate: {{ formatRate(rate) }}
+          <Button type="button" label="Use" link class="use-rate" @click="fillDues(rate)" />
+        </template>
       </small>
     </div>
 
-    <small v-if="isSecondary" class="field-hint dues-note">Dues are kept on the Primary member's record.</small>
+    <small v-if="isSecondary" class="field-hint dues-note span-2">Dues are kept on the Primary member's record. If the Primary is no longer a member, change this person's Member Level to Primary.</small>
 
     <div class="form-field">
       <IftaLabel>
@@ -334,9 +345,15 @@ watch(memberLevel, (level) => {
   grid-column: span 2;
 }
 
+.hint-line {
+  height: 1.25rem;
+  line-height: 1.25rem;
+}
+
 .use-rate {
   padding: 0 0.25rem;
   font-size: inherit;
+  line-height: inherit;
 }
 
 .dues-note {
