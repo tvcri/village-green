@@ -44,6 +44,7 @@ DROP TABLE IF EXISTS `active_member`;
  1 AS `dropReason`,
  1 AS `dropReasonId`,
  1 AS `householdSize`,
+ 1 AS `duesLevel`,
  1 AS `householdDues`,
  1 AS `quickbooksKey`,
  1 AS `printedNewsletter`,
@@ -360,6 +361,7 @@ CREATE TABLE `member` (
   `dropReason` varchar(100) DEFAULT NULL,
   `dropReasonId` int DEFAULT NULL,
   `householdSize` tinyint DEFAULT NULL,
+  `duesLevel` varchar(50) DEFAULT NULL,
   `householdDues` decimal(10,2) DEFAULT NULL,
   `quickbooksKey` varchar(50) DEFAULT NULL,
   `printedNewsletter` bit(1) DEFAULT NULL,
@@ -1223,7 +1225,7 @@ DELIMITER ;
 /*!50001 SET @saved_col_connection     = @@collation_connection */;
 /*!50001 SET collation_connection      = utf8mb4_0900_ai_ci */;
 /*!50001 CREATE ALGORITHM=UNDEFINED */
-/*!50001 VIEW `active_member` AS select `m`.`id` AS `id`,`m`.`personId` AS `personId`,`m`.`memberNumber` AS `memberNumber`,`m`.`memberLevel` AS `memberLevel`,`m`.`memberType` AS `memberType`,`m`.`primaryPersonId` AS `primaryPersonId`,`m`.`secondaryType` AS `secondaryType`,`m`.`serviceNotes` AS `serviceNotes`,`m`.`joinDate` AS `joinDate`,`m`.`createdDate` AS `createdDate`,`m`.`status` AS `status`,`m`.`dropReason` AS `dropReason`,`m`.`dropReasonId` AS `dropReasonId`,`m`.`householdSize` AS `householdSize`,`m`.`householdDues` AS `householdDues`,`m`.`quickbooksKey` AS `quickbooksKey`,`m`.`printedNewsletter` AS `printedNewsletter`,`m`.`scNotes` AS `scNotes`,`m`.`statusChangeNotes` AS `statusChangeNotes`,`m`.`miscNotes` AS `miscNotes`,`m`.`application` AS `application` from (`member` `m` join `person` `p` on((`p`.`id` = `m`.`personId`))) where ((`m`.`status` = 'Active') and (`p`.`deceased` = 0)) */;
+/*!50001 VIEW `active_member` AS select `m`.`id` AS `id`,`m`.`personId` AS `personId`,`m`.`memberNumber` AS `memberNumber`,`m`.`memberLevel` AS `memberLevel`,`m`.`memberType` AS `memberType`,`m`.`primaryPersonId` AS `primaryPersonId`,`m`.`secondaryType` AS `secondaryType`,`m`.`serviceNotes` AS `serviceNotes`,`m`.`joinDate` AS `joinDate`,`m`.`createdDate` AS `createdDate`,`m`.`status` AS `status`,`m`.`dropReason` AS `dropReason`,`m`.`dropReasonId` AS `dropReasonId`,`m`.`householdSize` AS `householdSize`,`m`.`duesLevel` AS `duesLevel`,`m`.`householdDues` AS `householdDues`,`m`.`quickbooksKey` AS `quickbooksKey`,`m`.`printedNewsletter` AS `printedNewsletter`,`m`.`scNotes` AS `scNotes`,`m`.`statusChangeNotes` AS `statusChangeNotes`,`m`.`miscNotes` AS `miscNotes`,`m`.`application` AS `application` from (`member` `m` join `person` `p` on((`p`.`id` = `m`.`personId`))) where ((`m`.`status` = 'Active') and (`p`.`deceased` = 0)) */;
 /*!50001 SET collation_connection      = @saved_col_connection */;
 
 --
@@ -1244,4 +1246,4 @@ DELIMITER ;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-12-02 18:25:45
+-- Dump completed on 2026-12-11  2:44:11
