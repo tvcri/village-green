@@ -103,6 +103,23 @@ describe('MemberStep — status default', () => {
   })
 })
 
+describe('MemberStep — dues level', () => {
+  it('saves a hand-picked level with the dues it fills in', async () => {
+    getPerson.mockResolvedValue({ personId: '5', member: null })
+    getCircles.mockResolvedValue([])
+    render(MemberStep, {
+      props: { extraction: extraction(), memberIndex: 0, personId: '5' },
+      global: { plugins: [PrimeVue], directives: { tooltip: {} } },
+    })
+    await screen.findByText('Grant Member Role & Continue')
+    await fireEvent.click(document.querySelector('#duesLevel [role=combobox]'))
+    await fireEvent.mouseDown(screen.getByRole('option', { name: 'Standard' }))
+    await fireEvent.click(screen.getByText('Grant Member Role & Continue'))
+    await waitFor(() => expect(putMember).toHaveBeenCalled())
+    expect(putMember.mock.calls[0][1]).toMatchObject({ duesLevel: 'Standard', householdDues: 40, householdSize: 1 })
+  })
+})
+
 describe('MemberStep — deceased person', () => {
   it('shows the note, offers no grant, and skips on Continue', async () => {
     getPerson.mockResolvedValue({ personId: '5', deceased: true, deceasedDate: null })

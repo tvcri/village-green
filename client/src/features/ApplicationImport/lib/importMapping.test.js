@@ -245,6 +245,13 @@ describe('mapMemberForm', () => {
     it('prefers the monthly amount when the form carries both', () => {
       expect(withDues(25, 120)).toBe(25)
     })
+    it('goes to the Primary only, so a couple never holds two copies', () => {
+      const e = extraction()
+      e.memberDefaults.duesMonthly = 60
+      e.members.push(structuredClone(e.members[0]))
+      expect(mapMemberForm(e, 0, null).householdDues).toBe(60)
+      expect(mapMemberForm(e, 1, '7').householdDues).toBeNull()
+    })
     it('is null when neither amount was extracted', () => {
       expect(withDues(null, null)).toBeNull()
     })
