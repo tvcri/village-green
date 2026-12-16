@@ -125,7 +125,7 @@ module.exports.getVillageFriendMetrics = async function (villageId, start, end) 
   }
 }
 
-module.exports.getFriends = async function ({ villageIdsGranted, villageId, volunteerPersonId, memberPersonId, dateStart, dateEnd, contactType, activityType, volunteerName, memberName }) {
+module.exports.getFriends = async function ({ villageIdsGranted, noteVillageIds = [], villageId, volunteerPersonId, memberPersonId, dateStart, dateEnd, contactType, activityType, volunteerName, memberName }) {
   const columns = [
     "IF(fsm.memberPersonId IS NOT NULL, CONCAT(fcv.id, ':', fsm.memberPersonId), CAST(fcv.id AS CHAR)) AS friendId",
     'CAST(fcv.id AS CHAR) AS submissionId',
@@ -134,7 +134,6 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
     'fcv.contactType',
     'fcv.activityTypes',
     'fcv.activityOther',
-    'fcv.notes',
     'fcv.submittedAt',
     `IF(fcv.villageId IS NOT NULL,
       JSON_OBJECT('villageId', CAST(v.id AS CHAR), 'name', v.name),
@@ -163,6 +162,20 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
   // A report the JotForm sync is holding (fcv_submission.held set) is not a
   // Friends row until staff resolve the hold; this applies to every caller.
   const predicates = { statements: ['fcv.held IS NULL'], binds: [] }
+
+  // notes need friend:read_note in a village the report involves.
+  // noteVillageIds lists the villages where the caller holds it; null means
+  // everywhere. Elsewhere the row has no `notes` key at all.
+  const notesPerReport = noteVillageIds !== null && noteVillageIds.length > 0
+  if (noteVillageIds === null) {
+    columns.push('fcv.notes')
+  }
+  else if (notesPerReport) {
+    const canReadNote = villageInvolvementSql('fcv')
+    columns.push(`IF(${canReadNote}, 1, 0) AS canReadNote`, `IF(${canReadNote}, fcv.notes, NULL) AS notes`)
+    // The select list precedes WHERE, so these must be the first binds.
+    predicates.binds.push(noteVillageIds, noteVillageIds, noteVillageIds, noteVillageIds)
+  }
 
   if (villageIdsGranted !== null) {
     // Non-federation caller: restrict to reports involving the villages they
@@ -216,5 +229,6 @@ module.exports.getFriends = async function ({ villageIdsGranted, villageId, volu
   const orderBy = ['fcv.visitDate DESC', 'fcv.id DESC', 'fsm.memberPersonId']
   const sql = dbUtils.makeQueryString({ columns, joins, predicates, orderBy, format: true })
   const [rows] = await dbUtils.pool.query(sql)
-  return rows
+  if (!notesPerReport) return rows
+  return rows.map(({ canReadNote, notes, ...row }) => (canReadNote ? { ...row, notes } : row))
 }

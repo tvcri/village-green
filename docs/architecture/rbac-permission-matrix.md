@@ -40,6 +40,14 @@ check that caught the missing `village:read`.
 > No seeded staff role holds them: only Admin (through `*`) can open the LGL
 > sync page today, so there is no existing grant to mirror.
 
+> **Updated by migration 0041:** role 11, **FC&V Coordinator** (village). It
+> holds the Local Service Coordinator's permissions plus `friend:read_note`,
+> a new key that gates the notes on Friendly Calls & Visits reports. Village
+> Lead, Staff and Service Coordinator hold the key too (Admin through `*`).
+> It is checked per report: a caller sees a report's notes when they hold the
+> key in any village the report involves. `GET /friends` leaves `notes` out
+> otherwise.
+
 | permission | LSC (v) | Steering Cmte (v) | Village Lead (v) | Admin (f) | Staff (f) | Board (f) | Svc Coord (f) |
 |---|---|---|---|---|---|---|---|
 | person:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
@@ -55,6 +63,7 @@ check that caught the missing `village:read`.
 | sr:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | sr:write | — | — | — | * | ✓ | — | ✓ |
 | friend:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
+| friend:read_note | — | — | ✓ | * | ✓ | — | ✓ |
 | friend:write | — | — | — | * | ✓ | — | — |
 | village:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | village:write | — | — | — | * | ✓ | — | — |
