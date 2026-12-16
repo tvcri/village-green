@@ -240,14 +240,14 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.95rem;
+  font-size: 1.35rem;
   font-weight: 700;
   white-space: nowrap;
   color: var(--color-text-dim);
 }
 
 .name-band-total .pi-users {
-  font-size: 0.85rem;
+  font-size: 1.2rem;
 }
 
 .people-band {
