@@ -201,6 +201,11 @@ function onSort(event) {
 const pageRows = ref(10)
 const isCreatingSheet = ref(false)
 
+// The API leaves `notes` out of a report whose notes the viewer may not read
+// (friend:read_note). With no readable report loaded, the list and the
+// downloads have no Notes column.
+const showNotes = computed(() => (friends.value ?? []).some(f => 'notes' in f))
+
 const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
   visitDate: f.visitDate,
   memberName: personName(f.member),
@@ -213,7 +218,7 @@ const friendsForCsv = computed(() => sortedFriends.value.map(f => ({
   // Every member's row from one report carries the report's full minutes;
   // the shared id lets staff count a report's minutes once.
   submissionId: f.submissionId ?? '',
-  notes: f.notes ?? ''
+  ...(showNotes.value && { notes: f.notes ?? '' })
 })))
 
 const columnsForCsv = computed(() => [
@@ -226,7 +231,7 @@ const columnsForCsv = computed(() => [
   { header: 'Activities', key: 'activityTypes' },
   { header: 'Time (minutes)', key: 'timeSpentMinutes' },
   { header: 'Report', key: 'submissionId' },
-  { header: 'Notes', key: 'notes' }
+  ...(showNotes.value ? [{ header: 'Notes', key: 'notes' }] : [])
 ])
 
 const handleDownloadCsv = () => {
@@ -580,7 +585,7 @@ function toggleNotes(event, friendId) {
         </template>
       </Column>
 
-      <Column header="Notes" style="width: 6%">
+      <Column v-if="showNotes" header="Notes" style="width: 6%">
         <template #body="{ data }">
           <template v-if="data.notes">
             <i

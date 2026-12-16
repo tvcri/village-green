@@ -33,6 +33,7 @@ const catalog = {
   'sr:read':                  { description: 'Read service requests', requiresElevation: false },
   'sr:write':                 { description: 'Create/update/assign service requests', requiresElevation: false },
   'friend:read':              { description: 'Read Friendly Calls & Visits submissions', requiresElevation: false },
+  'friend:read_note':         { description: 'See the notes on Friendly Calls & Visits submissions. Decided per report: the permission in any village the report involves', requiresElevation: false },
   'friend:write':             { description: 'Create/update Friendly Calls & Visits submissions', requiresElevation: false },
   'village:read':             { description: 'Read village properties/settings', requiresElevation: false },
   'village:write':            { description: 'Update village properties/settings', requiresElevation: false },

@@ -14,6 +14,7 @@ export const ROLE_ABBREVIATIONS = {
   5: 'Staff',
   6: 'Board',
   7: 'SC',
+  11: 'FC&V',
 }
 
 export function abbreviateRole(roleId, fullName) {

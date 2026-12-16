@@ -12,6 +12,7 @@ describe('abbreviateRole', () => {
     expect(abbreviateRole(3, 'Village Lead')).toBe('Lead')
     expect(abbreviateRole(2, 'Steering Committee')).toBe('SC')
     expect(abbreviateRole(7, 'Service Coordinator')).toBe('SC')
+    expect(abbreviateRole(11, 'FC&V Coordinator')).toBe('FC&V')
   })
   it('falls back to the full name for unknown roleIds', () => {
     expect(abbreviateRole(99, 'Future Role')).toBe('Future Role')
