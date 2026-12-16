@@ -4575,7 +4575,6 @@ components:
         - contactType
         - activityTypes
         - activityOther
-        - notes
         - submittedAt
         - village
         - volunteer
@@ -4606,6 +4605,10 @@ components:
         notes:
           type: string
           nullable: true
+          description: >-
+            Present only when the caller holds friend:read_note in a village the
+            report involves (its volunteer's or any member's), or at the Hub.
+            Null when no note was written.
         submittedAt:
           type: string
           format: date-time
@@ -5808,7 +5811,7 @@ components:
       - volunteer
       - both
     RoleId:
-      maximum: 10
+      maximum: 11
       minimum: 1
       type: integer
     Role:

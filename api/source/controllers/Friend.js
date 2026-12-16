@@ -22,8 +22,14 @@ module.exports.getFriends = async function getFriends (req, res, next) {
       : Object.keys(req.userObject.grants).filter(
           vid => hasPermission(req.userObject, 'friend:read', { villageId: vid })
         )
+    const noteVillageIds = hasPermission(req.userObject, 'friend:read_note')
+      ? null // federation grant: every report's notes
+      : Object.keys(req.userObject.grants).filter(
+          vid => hasPermission(req.userObject, 'friend:read_note', { villageId: vid })
+        )
     const response = await FriendService.getFriends({
       villageIdsGranted,
+      noteVillageIds,
       villageId,
       volunteerPersonId,
       memberPersonId,
