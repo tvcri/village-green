@@ -306,6 +306,10 @@ module.exports.getVillageMetrics = async function (villageId, start, end) {
   // would make a report irreproducible; 'Hub cancelled' is treated as if it
   // never existed. byMember/byVolunteer count Completed only;
   // byStatus/byServiceType/byCategory carry the full terminal mix.
+  // Request-level figures follow the request's village (sr.villageId). The
+  // People arrays (byMember/byVolunteer) list only the village's OWN people
+  // (person.villageId), each with all their Completed requests in range,
+  // whichever village the request belongs to (VG-202612-551).
   // Breakdown arrays are ordered in SQL (jsonArrayAgg orderBy).
   const statusJson = (alias, and = '') => `JSON_OBJECT(
     'completed',          COALESCE(SUM(${alias}.status = 'Completed'${and}), 0),
@@ -370,9 +374,9 @@ module.exports.getVillageMetrics = async function (villageId, start, end) {
           })}, JSON_ARRAY())
         FROM (SELECT sr.memberPersonId AS pid, COUNT(*) AS cnt, ${completedRoundTripSum('sr')} AS rt
               FROM service_request sr
-              WHERE sr.villageId = v.id
+              JOIN person pm ON pm.id = sr.memberPersonId
+              WHERE pm.villageId = v.id
                 AND sr.status = 'Completed'
-                AND sr.memberPersonId IS NOT NULL
                 AND sr.serviceDate BETWEEN :start AND :end
               GROUP BY sr.memberPersonId) t
         JOIN person p ON p.id = t.pid) AS byMember,
@@ -383,9 +387,9 @@ module.exports.getVillageMetrics = async function (villageId, start, end) {
           })}, JSON_ARRAY())
         FROM (SELECT sr.volunteerPersonId AS pid, COUNT(*) AS cnt, ${completedRoundTripSum('sr')} AS rt
               FROM service_request sr
-              WHERE sr.villageId = v.id
+              JOIN person pv ON pv.id = sr.volunteerPersonId
+              WHERE pv.villageId = v.id
                 AND sr.status = 'Completed'
-                AND sr.volunteerPersonId IS NOT NULL
                 AND sr.serviceDate BETWEEN :start AND :end
               GROUP BY sr.volunteerPersonId) t
         JOIN person p ON p.id = t.pid) AS byVolunteer
