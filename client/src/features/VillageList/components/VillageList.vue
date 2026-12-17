@@ -1,17 +1,14 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import Card from 'primevue/card'
-import Tag from 'primevue/tag'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
-import { useStatusSeverity } from '../../../shared/composables/useStatusSeverity.js'
 import { getHttpStatus } from '../../../shared/api/apiClient.js'
 import { getVillages } from '../api/villageApi.js'
+import { toDisplayCounts, aggregateVillageCounts } from '../lib/displayCounts.js'
 
 const router = useRouter()
 const { user, hasFederationAccess } = useCurrentUser()
-const { getStatusSeverity } = useStatusSeverity()
 
 const { state: villages, isLoading, error } = useAsyncState(
   () => getVillages(['personCounts', 'srStatusCounts']),
@@ -25,25 +22,15 @@ const isAccessDenied = computed(() => getHttpStatus(error.value) === 403)
 
 const isEmpty = computed(() => !isLoading.value && Array.isArray(villages.value) && villages.value.length === 0)
 
-const getTotalPersonCount = (village) => {
-  const counts = village.personCounts || {}
-  return (counts.member ?? 0) + (counts.volunteer ?? 0) + (counts.both ?? 0)
-}
+const metaVillageCounts = computed(() => aggregateVillageCounts(villages.value))
 
-const metaVillageCounts = computed(() => {
-  if (!Array.isArray(villages.value) || villages.value.length <= 1) return null
-  return villages.value.reduce(
-    (acc, v) => {
-      acc.member += v.personCounts?.member ?? 0
-      acc.volunteer += v.personCounts?.volunteer ?? 0
-      acc.both += v.personCounts?.both ?? 0
-      acc.open += v.srStatusCounts?.open ?? 0
-      acc.confirmed += v.srStatusCounts?.confirmed ?? 0
-      return acc
-    },
-    { member: 0, volunteer: 0, both: 0, open: 0, confirmed: 0 }
-  )
-})
+const metaDisplayCounts = computed(() =>
+  metaVillageCounts.value ? toDisplayCounts(metaVillageCounts.value) : null
+)
+
+// Members + Volunteers is more than the total whenever someone is both.
+const totalText = (total) =>
+  `${total} total participants. Someone who is both a member and a volunteer is counted once here.`
 
 // The Hub card is visible to users holding any federation-scoped role grant.
 const showMetaVillage = computed(() => hasFederationAccess.value)
@@ -78,109 +65,126 @@ const navigateToVillage = (villageId) => {
     </div>
 
     <div v-else class="village-grid">
-      <Card
+      <div
         v-if="isVolunteer"
         class="village-card vss-card"
         @click="router.push({ name: 'volunteer' })"
       >
-        <template #title>
-          <div class="title-header">
-            <i class="pi pi-heart vss-icon" />
-            <span class="village-name">Volunteer Self Signup</span>
-          </div>
-        </template>
-        <template #content>
+        <div class="name-band">
+          <i class="pi pi-heart vss-icon" />
+          <span class="village-name">Volunteer Self Signup</span>
+        </div>
+        <div class="vss-body">
           <p class="vss-cta">Volunteer for a service request, or view your commitments and history</p>
-        </template>
-      </Card>
-      <Card
-        v-if="showMetaVillage && metaVillageCounts"
-        class="village-card meta-village-card"
+          <span class="vss-link">Open signup &rarr;</span>
+        </div>
+      </div>
+
+      <div
+        v-if="showMetaVillage && metaDisplayCounts"
+        class="village-card"
         @click="router.push({ name: 'meta' })"
       >
-        <template #title>
-          <div class="title-header">
-            <span class="village-name">Hub</span>
-            <Tag
-              icon="pi pi-users"
-              :value="`${metaVillageCounts.member + metaVillageCounts.volunteer + metaVillageCounts.both}`"
-              severity="secondary"
-            />
+        <div class="name-band">
+          <span class="village-name">Hub</span>
+          <span
+            class="name-band-total"
+            role="img"
+            :aria-label="totalText(metaDisplayCounts.total)"
+            v-tooltip.top="totalText(metaDisplayCounts.total)"
+          >
+            <i class="pi pi-users" />{{ metaDisplayCounts.total }}
+          </span>
+        </div>
+        <div class="people-band">
+          <div class="people-stat">
+            <div class="people-value">{{ metaDisplayCounts.members }}</div>
+            <div class="people-label">Members</div>
           </div>
-        </template>
-        <template #content>
-          <div class="people-grid">
-            <div class="person-stat">
-              <div class="person-label">Members</div>
-              <div class="person-value">{{ metaVillageCounts.member }}</div>
-            </div>
-            <div class="person-stat">
-              <div class="person-label">Volunteers</div>
-              <div class="person-value">{{ metaVillageCounts.volunteer }}</div>
-            </div>
-            <div class="person-stat">
-              <div class="person-label">Both</div>
-              <div class="person-value">{{ metaVillageCounts.both }}</div>
-            </div>
+          <div class="people-stat">
+            <div class="people-value">{{ metaDisplayCounts.volunteers }}</div>
+            <div class="people-label">Volunteers</div>
           </div>
-          <div class="sr-grid">
-            <div class="sr-stat">
-              <div class="sr-label">Open</div>
-              <Tag :value="`${metaVillageCounts.open}`" :severity="getStatusSeverity('open')" class="sr-tag" />
-            </div>
-            <div class="sr-stat">
-              <div class="sr-label">Confirmed</div>
-              <Tag :value="`${metaVillageCounts.confirmed}`" :severity="getStatusSeverity('confirmed')" class="sr-tag" />
-            </div>
+        </div>
+        <div class="request-band">
+          <div class="request-block request-open">
+            <div class="request-value">{{ metaVillageCounts.open }}</div>
+            <div class="request-label">Open</div>
           </div>
-        </template>
-      </Card>
-      <Card
+          <div class="request-block request-confirmed">
+            <div class="request-value">{{ metaVillageCounts.confirmed }}</div>
+            <div class="request-label">Confirmed</div>
+          </div>
+        </div>
+      </div>
+
+      <div
         v-for="village in villages"
         :key="village.villageId"
         class="village-card"
         @click="navigateToVillage(village.villageId)"
       >
-        <template #title>
-          <div class="title-header">
-            <span class="village-name">{{ village.name }}</span>
-            <Tag v-if="village.personCounts" icon="pi pi-users" :value="`${getTotalPersonCount(village)}`" severity="secondary" />
+        <div class="name-band">
+          <span class="village-name">{{ village.name }}</span>
+          <span
+            v-if="village.personCounts"
+            class="name-band-total"
+            role="img"
+            :aria-label="totalText(toDisplayCounts(village.personCounts).total)"
+            v-tooltip.top="totalText(toDisplayCounts(village.personCounts).total)"
+          >
+            <i class="pi pi-users" />{{ toDisplayCounts(village.personCounts).total }}
+          </span>
+        </div>
+        <div v-if="village.personCounts" class="people-band">
+          <div class="people-stat">
+            <div class="people-value">{{ toDisplayCounts(village.personCounts).members }}</div>
+            <div class="people-label">Members</div>
           </div>
-        </template>
-        <template #content>
-          <div v-if="village.personCounts" class="people-grid">
-            <div class="person-stat">
-              <div class="person-label">Members</div>
-              <div class="person-value">{{ village.personCounts.member ?? 0 }}</div>
-            </div>
-            <div class="person-stat">
-              <div class="person-label">Volunteers</div>
-              <div class="person-value">{{ village.personCounts.volunteer ?? 0 }}</div>
-            </div>
-            <div class="person-stat">
-              <div class="person-label">Both</div>
-              <div class="person-value">{{ village.personCounts.both ?? 0 }}</div>
-            </div>
+          <div class="people-stat">
+            <div class="people-value">{{ toDisplayCounts(village.personCounts).volunteers }}</div>
+            <div class="people-label">Volunteers</div>
           </div>
-          <div v-if="village.srStatusCounts" class="sr-grid">
-            <div class="sr-stat">
-              <div class="sr-label">Open</div>
-              <Tag :value="`${village.srStatusCounts.open ?? 0}`" :severity="getStatusSeverity('open')" class="sr-tag" />
-            </div>
-            <div class="sr-stat">
-              <div class="sr-label">Confirmed</div>
-              <Tag :value="`${village.srStatusCounts.confirmed ?? 0}`" :severity="getStatusSeverity('confirmed')" class="sr-tag" />
-            </div>
+        </div>
+        <div v-if="village.srStatusCounts" class="request-band">
+          <div class="request-block request-open">
+            <div class="request-value">{{ village.srStatusCounts.open ?? 0 }}</div>
+            <div class="request-label">Open</div>
           </div>
-        </template>
-      </Card>
+          <div class="request-block request-confirmed">
+            <div class="request-value">{{ village.srStatusCounts.confirmed ?? 0 }}</div>
+            <div class="request-label">Confirmed</div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* Request-block tints are the one part of this card with no existing token:
+   both the alpha and the text colors differ between themes, so they are
+   declared here and re-declared under :root.app-dark below. Everything else
+   (surfaces, borders, dim text) rides the global variables in style.css and
+   themes itself. */
 .village-list {
+  --request-open-bg: rgba(249, 115, 22, 0.18);
+  --request-open-value: #9a3412;
+  --request-open-label: #c2410c;
+  --request-confirmed-bg: rgba(14, 165, 233, 0.18);
+  --request-confirmed-value: #075985;
+  --request-confirmed-label: #0369a1;
+
   padding: 2rem;
+}
+
+:root.app-dark .village-list {
+  --request-open-bg: rgba(249, 115, 22, 0.24);
+  --request-open-value: #fdba74;
+  --request-open-label: #fb923c;
+  --request-confirmed-bg: rgba(14, 165, 233, 0.24);
+  --request-confirmed-value: #7dd3fc;
+  --request-confirmed-label: #38bdf8;
 }
 
 h1 {
@@ -203,33 +207,152 @@ h1 {
 
 .village-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 1.5rem;
+  /* 280px is the floor at which "Aquidneck Island" — the longest village name —
+     still fits on one line beside the total. Names are nowrap; re-check that
+     name against this value before lowering it. */
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 20px;
   margin-top: 2rem;
 }
 
 .village-card {
   cursor: pointer;
-  transition: all 0.2s ease;
   border: 1px solid var(--color-border-default);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--color-background-darkest);
   box-shadow: var(--box-shadow-card);
+  transition: transform 0.2s ease;
+}
+
+:root.app-dark .village-card {
+  background: var(--color-background-light);
 }
 
 .village-card:hover {
   transform: translateY(-2px);
 }
 
-.meta-village-card {
-  border: 2px dashed var(--color-border-default);
-  opacity: 0.85;
+.name-band {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 14px 18px;
+  background: var(--color-background-dark);
+  border-bottom: 1px solid var(--color-border-default);
 }
 
-.meta-village-card:hover {
-  opacity: 1;
+.village-name {
+  font-size: 1.35rem;
+  font-weight: bold;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--color-text-bright);
+}
+
+.name-band-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-text-dim);
+}
+
+.name-band-total .pi-users {
+  font-size: 1.2rem;
+}
+
+.people-band {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding: 18px;
+}
+
+.people-value {
+  font-size: 2rem;
+  font-weight: bold;
+  line-height: 1;
+  color: var(--color-text-bright);
+}
+
+.people-label {
+  margin-top: 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+}
+
+/* Full-bleed by design: no padding on this grid, so the two tinted blocks
+   run to the card's clipped edges with only a 2px seam between them. */
+.request-band {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+}
+
+.request-block {
+  padding: 12px 18px;
+}
+
+.request-value {
+  font-size: 1.5rem;
+  font-weight: bold;
+  line-height: 1.1;
+}
+
+.request-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.request-open {
+  background: var(--request-open-bg);
+}
+
+.request-open .request-value {
+  color: var(--request-open-value);
+}
+
+.request-open .request-label {
+  color: var(--request-open-label);
+}
+
+.request-confirmed {
+  background: var(--request-confirmed-bg);
+}
+
+.request-confirmed .request-value {
+  color: var(--request-confirmed-value);
+}
+
+.request-confirmed .request-label {
+  color: var(--request-confirmed-label);
 }
 
 .vss-card {
-  border: 2px solid color-mix(in srgb, var(--color-action-red) 45%, transparent);
+  border: 2px solid rgba(239, 68, 68, 0.45);
+}
+
+.vss-card .name-band {
+  background: rgba(239, 68, 68, 0.08);
+  border-bottom-color: rgba(239, 68, 68, 0.2);
+  justify-content: flex-start;
+}
+
+.vss-card .village-name {
+  color: #b91c1c;
+  white-space: normal;
+}
+
+:root.app-dark .vss-card .village-name {
+  color: #fca5a5;
 }
 
 .vss-icon {
@@ -237,119 +360,65 @@ h1 {
   font-size: 1.1rem;
 }
 
+.vss-body {
+  padding: 18px;
+}
+
 .vss-cta {
   margin: 0;
   font-size: 0.85rem;
-  text-align: center;
-  color: var(--color-text-dim);
   line-height: 1.4;
-}
-
-.title-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-
-.village-name {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-}
-
-.card-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.people-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-  margin-bottom: 0.25rem;
-}
-
-.person-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.person-label {
-  font-size: 0.75rem;
-  color: var(--color-text-dim);
-  font-weight: 500;
-}
-
-.person-value {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--color-text-bright);
-}
-
-.sr-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.5rem;
-  max-width: 100px;
-  margin: 0 auto;
-  margin-bottom: 0.25rem;
-}
-
-.sr-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.sr-label {
-  font-size: 0.75rem;
-  color: var(--color-text-dim);
-  font-weight: 500;
-}
-
-:deep(.sr-tag.p-tag) {
-  font-size: 0.85rem;
-  padding: 0.25rem 0.5rem;
-}
-
-:deep(.village-card .p-card-body) {
-  padding: 0.5rem 0.75rem;
-}
-
-.sr-value {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--color-text-bright);
-}
-
-.stat {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.9rem;
-}
-
-.stat .label {
   color: var(--color-text-dim);
 }
 
-.stat .value {
-  font-weight: 600;
-  color: var(--color-text-bright);
+.vss-link {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-action-red);
 }
 
-/* Mobile responsive */
-@media (max-width: 768px) {
+@media (max-width: 430px) {
   .village-list {
     padding: 1rem;
   }
 
+  h1 {
+    font-size: 1.95rem;
+  }
+
   .village-grid {
-    gap: 1rem;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .name-band {
+    padding: 12px 16px;
+  }
+
+  .people-band {
+    padding: 14px 16px;
+    gap: 14px 12px;
+    align-items: end;
+  }
+
+  .people-label {
+    font-size: 0.7rem;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+
+  /* Mobile trades the full-bleed blocks for inset rounded chips, so this
+     grid gets the padding the desktop one deliberately omits. */
+  .request-band {
+    gap: 8px;
+    padding: 0 16px 14px;
+  }
+
+  .request-block {
+    padding: 6px 8px;
+    border-radius: 6px;
   }
 }
 </style>
