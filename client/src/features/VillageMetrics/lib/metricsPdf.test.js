@@ -186,7 +186,7 @@ describe('metricsPdf', () => {
     expect(p1).toContain('Service Requests')
     expect(p1).toContain('Friendly Calls & Visits')
     for (const label of ['Requests', 'Completed', 'Cancelled', 'Unmatched',
-      'Reports', 'Time spent', 'Volunteers active', 'Members contacted']) {
+      'Reports', 'Time spent', 'Volunteers reporting', 'Members contacted']) {
       expect(p1).toContain(label)
     }
     expect(p1).toContain('2 h 30 m')

@@ -36,7 +36,7 @@ export function friendsStrip (friends) {
   return [
     { label: 'Reports', value: String(t.reports) },
     { label: 'Time spent', value: formatMinutes(t.timeSpentMinutes) },
-    { label: 'Volunteers active', value: String(t.volunteersActive) },
+    { label: 'Volunteers reporting', value: String(t.volunteersActive) },
     { label: 'Members contacted', value: String(t.membersContacted) },
   ]
 }

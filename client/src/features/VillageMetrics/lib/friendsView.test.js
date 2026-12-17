@@ -47,7 +47,7 @@ describe('formatMinutes', () => {
 describe('friendsStrip', () => {
   it('lists the four figures in order, time formatted', () => {
     const s = friendsStrip(quahog)
-    expect(s.map(x => x.label)).toEqual(['Reports', 'Time spent', 'Volunteers active', 'Members contacted'])
+    expect(s.map(x => x.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
     expect(s.map(x => x.value)).toEqual(['2', '2 h', '1', '1'])
   })
   it('handles an all-zero block', () => {

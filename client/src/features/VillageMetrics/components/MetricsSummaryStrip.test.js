@@ -19,7 +19,7 @@ const FRIENDS = {
   stats: [
     { label: 'Reports', value: '48' },
     { label: 'Time spent', value: '41 h 30 m' },
-    { label: 'Volunteers active', value: '5' },
+    { label: 'Volunteers reporting', value: '5' },
     { label: 'Members contacted', value: '9' },
   ],
 }

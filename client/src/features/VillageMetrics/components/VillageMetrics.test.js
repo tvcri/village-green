@@ -729,7 +729,7 @@ describe('VillageMetrics container', () => {
       const report = await downloadPdf()
       expect(report.serviceRequests.strip).toEqual({ requests: 19, completed: 14, cancelled: 5, unmatched: 0 })
       expect(report.serviceRequests.legs).toBe(true)
-      expect(report.friends.strip.map(s => s.label)).toEqual(['Reports', 'Time spent', 'Volunteers active', 'Members contacted'])
+      expect(report.friends.strip.map(s => s.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
       expect(report.friends.views.activities.total).toBe(3)
       expect(report.people.showServiceRequests).toBe(true)
       expect(report.people.showFriends).toBe(true)
