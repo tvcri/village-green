@@ -1,7 +1,8 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
+import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
@@ -9,6 +10,7 @@ import IftaLabel from 'primevue/iftalabel'
 import AutoComplete from 'primevue/autocomplete'
 import { getVillageMembers } from '../../MemberList/api/memberApi.js'
 import { uncertainText as sharedUncertainText } from '../lib/uncertainText.js'
+import { DUES_LEVELS, currentRate, householdKind } from '../lib/duesLevels.js'
 import RoleStatusRow from './RoleStatusRow.vue'
 
 const props = defineProps({
@@ -32,6 +34,7 @@ const primaryPersonId = defineModel('primaryPersonId')
 const joinDate = defineModel('joinDate')
 const dropReasonId = defineModel('dropReasonId')
 const householdSize = defineModel('householdSize')
+const duesLevel = defineModel('duesLevel')
 const householdDues = defineModel('householdDues')
 const quickbooksKey = defineModel('quickbooksKey')
 const printedNewsletter = defineModel('printedNewsletter')
@@ -58,6 +61,50 @@ function edited (field) {
   delete props.errors[field]
   emit('edited', field)
 }
+
+// Dues follow the level only when the user changes the level or moves between an
+// individual and a dual household. These are field handlers, not watchers,
+// because a watcher would also run when the record loads and overwrite the
+// stored amount. Comparing the household kind matters too: InputNumber emits on
+// blur, so tabbing through the field must not undo an amount staff adjusted.
+const rate = computed(() => currentRate(duesLevel.value, householdSize.value))
+// The level has a price, but not knowing the household size leaves it undecided.
+const sizeNeeded = computed(() => !householdKind(householdSize.value) && currentRate(duesLevel.value, 1) !== null)
+const rateDiffers = computed(() => rate.value !== null && rate.value !== householdDues.value)
+
+function onDuesLevel (level) {
+  duesLevel.value = level
+  edited('duesLevel')
+  fillDues(currentRate(level, householdSize.value))
+}
+
+function onHouseholdSize (size) {
+  const kindChanged = householdKind(size) !== householdKind(householdSize.value)
+  householdSize.value = size
+  edited('householdSize')
+  if (kindChanged) fillDues(currentRate(duesLevel.value, size))
+}
+
+function fillDues (amount) {
+  if (amount === null) return
+  householdDues.value = amount
+  edited('householdDues')
+}
+
+function formatRate (amount) {
+  return amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', trailingZeroDisplay: 'stripIfInteger' })
+}
+
+// Household dues live on the Primary's record. A Secondary who still has an
+// amount or level of their own keeps the fields, so no stored value is hidden.
+const isSecondary = computed(() => memberLevel.value === 'Secondary')
+// Once shown they stay: clearing the amount must not remove the fields, because
+// that moves Save out from under the click that blurred the input.
+const hadOwnDues = ref(false)
+watch(() => householdDues.value != null || !!duesLevel.value, (has) => {
+  if (has) hadOwnDues.value = true
+}, { immediate: true })
+const showDues = computed(() => !isSecondary.value || hadOwnDues.value)
 
 function uncertainText (field) { return sharedUncertainText(props.uncertain, field) }
 
@@ -157,21 +204,41 @@ watch(memberLevel, (level) => {
 
     <div class="form-field">
       <IftaLabel>
-        <InputNumber id="householdSize" v-model="householdSize" :min="0" show-buttons class="w-full" @update:modelValue="edited('householdSize')" />
+        <InputNumber id="householdSize" :model-value="householdSize" :min="0" show-buttons class="w-full" @update:model-value="onHouseholdSize" />
         <label for="householdSize">Household Size
           <i v-if="uncertain.householdSize" class="pi pi-exclamation-triangle uncertain-icon" v-tooltip.top="uncertainText('householdSize')" />
         </label>
       </IftaLabel>
     </div>
 
-    <div class="form-field">
+    <div v-if="showDues" class="form-field">
+      <IftaLabel>
+        <Select id="duesLevel" :model-value="duesLevel" :options="DUES_LEVELS" placeholder="Select dues level"
+                show-clear class="w-full" @update:model-value="onDuesLevel" />
+        <label for="duesLevel">Dues Level</label>
+      </IftaLabel>
+      <!-- Both hint lines keep their space when empty. A typed amount commits on
+           blur, on the mouse-down of a click on Save; a line appearing then would
+           push Save away before mouse-up, and the browser would drop the click. -->
+      <small class="field-hint hint-line"><template v-if="sizeNeeded">Enter household size first</template></small>
+    </div>
+
+    <div v-if="showDues" class="form-field">
       <IftaLabel>
         <InputNumber id="householdDues" v-model="householdDues" mode="currency" currency="USD" class="w-full" @update:modelValue="edited('householdDues')" />
         <label for="householdDues">Household Dues
           <i v-if="uncertain.householdDues" class="pi pi-exclamation-triangle uncertain-icon" v-tooltip.top="uncertainText('householdDues')" />
         </label>
       </IftaLabel>
+      <small class="field-hint hint-line">
+        <template v-if="rateDiffers">
+          Current rate: {{ formatRate(rate) }}
+          <Button type="button" label="Use" link class="use-rate" @click="fillDues(rate)" />
+        </template>
+      </small>
     </div>
+
+    <small v-if="isSecondary" class="field-hint dues-note span-2">Dues are kept on the Primary member's record. If the Primary is no longer a member, change this person's Member Level to Primary.</small>
 
     <div class="form-field">
       <IftaLabel>
@@ -276,6 +343,22 @@ watch(memberLevel, (level) => {
 
 .notes-section .form-field {
   grid-column: span 2;
+}
+
+.hint-line {
+  height: 1.25rem;
+  line-height: 1.25rem;
+}
+
+.use-rate {
+  padding: 0 0.25rem;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.dues-note {
+  align-self: center;
+  margin-top: 0;
 }
 
 .checkbox-field {
