@@ -32,7 +32,7 @@ const toast = useToast()
 const form = reactive({
   memberNumber: '', memberLevel: '', memberType: '', primaryPersonId: '',
   serviceNotes: '', joinDate: '',
-  status: 'Pending', dropReasonId: null, householdSize: null, householdDues: null,
+  status: 'Pending', dropReasonId: null, householdSize: null, duesLevel: null, householdDues: null,
   quickbooksKey: '', printedNewsletter: false,
   scNotes: '', statusChangeNotes: '', miscNotes: '',
   ...mapMemberForm(props.extraction, props.memberIndex, props.primaryPersonId),
@@ -191,6 +191,7 @@ async function saveVillageAndRetry () {
         v-model:join-date="form.joinDate"
         v-model:drop-reason-id="form.dropReasonId"
         v-model:household-size="form.householdSize"
+        v-model:dues-level="form.duesLevel"
         v-model:household-dues="form.householdDues"
         v-model:quickbooks-key="form.quickbooksKey"
         v-model:printed-newsletter="form.printedNewsletter"

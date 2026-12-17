@@ -115,7 +115,9 @@ export function mapMemberForm (extraction, memberIndex, primaryPersonId) {
     joinDate: todayCivilDate(),
     printedNewsletter: !!d.printedNewsletter,
     householdSize: extraction.application.householdType === 'Dual' ? 2 : 1,
-    householdDues: monthlyDues(d),
+    // Household dues live on the Primary's record only. A second copy would go
+    // stale when the Primary's dues change; the notes still carry the form's figure.
+    householdDues: memberIndex > 0 ? null : monthlyDues(d),
     primaryPersonId: memberIndex > 0 ? primaryPersonId : '',
     miscNotes: composeNotes(extraction, memberIndex),
   }

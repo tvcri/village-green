@@ -236,7 +236,7 @@ function memberColumn ({ financial, scNote, inactive }) {
       'personId', CAST(m2.personId AS CHAR),
       'memberNumber', m2.memberNumber,
       'memberLevel', m2.memberLevel,
-      ${financial ? `'householdDues', m2.householdDues,` : ''}
+      ${financial ? `'duesLevel', m2.duesLevel, 'householdDues', m2.householdDues,` : ''}
       'memberType', m2.memberType,
       'primaryPerson', (
         SELECT JSON_OBJECT('personId', CAST(pp.id AS CHAR), 'fullName', pp.fullName)
