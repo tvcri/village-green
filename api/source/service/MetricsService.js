@@ -18,6 +18,20 @@ const statusJson = (alias, and = '') => `JSON_OBJECT(
   'volunteerCancelled', COALESCE(SUM(${alias}.status = 'Volunteer cancelled'${and}), 0)
 )`
 
+// The villages in a scope, by name. villageIds === null means a federation
+// read: every village.
+async function getScopeVillages (villageIds) {
+  const scopeSql = villageIds === null ? '' : 'WHERE v.id IN (?)'
+  const scopeBinds = villageIds === null ? [] : [villageIds]
+  const [villages] = await dbUtils.pool.query(
+    `SELECT CAST(v.id AS CHAR) AS villageId, v.name AS villageName
+     FROM village v ${scopeSql} ORDER BY v.name`,
+    scopeBinds
+  )
+  return villages
+}
+module.exports.getScopeVillages = getScopeVillages
+
 module.exports.getMetaMetrics = async function ({ villageIds, start, end }) {
   const ridePrefix = dbUtils.SERVICE_CATEGORIES.find(c => c.category === 'Rides').match.prefix
   // "2 legs" basis, identical to getVillageMetrics: round-trip RIDES only,
@@ -27,15 +41,7 @@ module.exports.getMetaMetrics = async function ({ villageIds, start, end }) {
     ` AND sr.transportationType = 'Round Trip' AND sr.serviceName LIKE '${ridePrefix}%'`)
   const categoryCase = dbUtils.buildServiceNameCategoryCase('sr.serviceName')
 
-  // villageIds === null means a federation read: no village restriction.
-  const scopeSql = villageIds === null ? '' : 'WHERE v.id IN (?)'
-  const scopeBinds = villageIds === null ? [] : [villageIds]
-
-  const [villages] = await dbUtils.pool.query(
-    `SELECT CAST(v.id AS CHAR) AS villageId, v.name AS villageName
-     FROM village v ${scopeSql} ORDER BY v.name`,
-    scopeBinds
-  )
+  const villages = await getScopeVillages(villageIds)
 
   if (villages.length === 0) return { range: { start, end }, villages: [], cells: [] }
 
@@ -67,12 +73,36 @@ module.exports.getMetaMetrics = async function ({ villageIds, start, end }) {
 // villageIds: the caller's village scope (null = federation, unrestricted);
 // it bounds which requests count. personVillageIds: which persons are listed,
 // by person.villageId (null = every person).
-module.exports.getMetaMetricsPersons = async function ({ villageIds, personVillageIds, start, end }) {
+// includeFriends adds each person's Friendly Calls & Visits activity: all of
+// their counted reports in range (held excluded, visitDate inclusive), as
+// `reports` for a volunteer and `contacts` for a member, with the time spent
+// (a contact carries its report's full time). Anyone inactive with Friends
+// activity in range is listed too.
+module.exports.getMetaMetricsPersons = async function ({ villageIds, personVillageIds, start, end, includeFriends = false }) {
   const ridePrefix = dbUtils.SERVICE_CATEGORIES.find(c => c.category === 'Rides').match.prefix
   const srScopeSql = villageIds === null ? '' : 'AND sr.villageId IN (?)'
   const personScopeSql = personVillageIds === null ? '' : 'AND p.villageId IN (?)'
 
+  const friendSql = {
+    volunteer: { count: 'reports', sql: `
+      SELECT fcv.volunteerPersonId AS pid, COUNT(*) AS cnt, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS mins
+      FROM fcv_submission fcv
+      WHERE fcv.held IS NULL AND fcv.visitDate BETWEEN ? AND ? AND fcv.volunteerPersonId IS NOT NULL
+      GROUP BY fcv.volunteerPersonId` },
+    member: { count: 'contacts', sql: `
+      SELECT sm.memberPersonId AS pid, COUNT(*) AS cnt, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS mins
+      FROM fcv_submission fcv JOIN fcv_submission_member sm ON sm.submissionId = fcv.id
+      WHERE fcv.held IS NULL AND fcv.visitDate BETWEEN ? AND ?
+      GROUP BY sm.memberPersonId` }
+  }
+
   const roster = (table, personCol, activeSql, statusCol) => {
+    const friends = friendSql[table]
+    const friendColumns = includeFriends
+      ? `, COALESCE(f.cnt, 0) AS ${friends.count}, COALESCE(f.mins, 0) AS timeSpentMinutes`
+      : ''
+    const friendJoin = includeFriends ? `LEFT JOIN (${friends.sql}) f ON f.pid = p.id` : ''
+    const friendActive = includeFriends ? 'OR f.cnt > 0' : ''
     const sql = `
       SELECT
         CAST(p.id AS CHAR) AS personId,
@@ -82,6 +112,7 @@ module.exports.getMetaMetricsPersons = async function ({ villageIds, personVilla
         p.deceased AS deceased,
         COALESCE(t.cnt, 0) AS count,
         COALESCE(t.rt, 0) AS completedRoundTrips
+        ${friendColumns}
       FROM ${table} r
       JOIN person p ON p.id = r.personId
       LEFT JOIN (
@@ -94,11 +125,13 @@ module.exports.getMetaMetricsPersons = async function ({ villageIds, personVilla
           AND sr.serviceDate BETWEEN ? AND ?
           ${srScopeSql}
         GROUP BY sr.${personCol}) t ON t.pid = p.id
-      WHERE ((${activeSql} AND NOT p.deceased) OR t.cnt > 0)
+      ${friendJoin}
+      WHERE ((${activeSql} AND NOT p.deceased) OR t.cnt > 0 ${friendActive})
         ${personScopeSql}
       ORDER BY p.fullName`
     const binds = [start, end]
     if (villageIds !== null) binds.push(villageIds)
+    if (includeFriends) binds.push(start, end)
     if (personVillageIds !== null) binds.push(personVillageIds)
     return dbUtils.pool.query(sql, binds).then(([rows]) => rows)
   }

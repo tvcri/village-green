@@ -2643,12 +2643,14 @@ paths:
       security: [ { oauth: [ vg:friends:import ] } ]
   /metrics:
     get:
-      summary: Cross-village service metrics over a serviceDate range, scoped to the caller's grants
+      summary: Cross-village service-request and Friendly Calls & Visits metrics over a date range, scoped to the caller's grants
       description: >-
-        Returns one cell per village x serviceName. A caller with a
-        federation-scope sr:read sees every village; otherwise the response
-        covers exactly the villages the caller holds sr:read on, and 403s when
-        that set is empty. Terminal statuses only.
+        Service requests: one cell per village x serviceName, terminal
+        statuses only, over the villages the caller holds sr:read on (every
+        village with a federation-scope grant). Friendly Calls & Visits: the
+        `friends` block over the villages the caller holds friend:read on,
+        visitDate in range. Each program's fields are present only with its
+        permission; 403 when the caller has neither.
       tags:
       - Metrics
       operationId: getMetaMetrics
@@ -2676,7 +2678,8 @@ paths:
       summary: Per-person Completed-request counts over a serviceDate range, scoped to the caller's grants
       description: >-
         Lists active members and volunteers, plus inactive ones with at least
-        one Completed request in range. A person's count spans every village
+        one Completed request (or, with the Friends columns, one Friendly
+        Calls & Visits report) in range. A person's count spans every village
         in the caller's scope, not only the person's own village. Rows are
         scoped by person.villageId. Village scope follows getMetaMetrics: a
         federation-scope sr:read sees every village; otherwise the villages
@@ -6848,14 +6851,159 @@ components:
           type: integer
         volunteerCancelled:
           type: integer
-    MetaMetrics:
+    FriendMetricsTotals:
       type: object
       additionalProperties: false
       required:
-      - range
-      - villages
-      - cells
+      - reports
+      - timeSpentMinutes
+      - volunteersActive
+      - membersContacted
       properties:
+        reports:
+          type: integer
+        timeSpentMinutes:
+          type: integer
+        volunteersActive:
+          type: integer
+        membersContacted:
+          type: integer
+    FriendMetricsByContactType:
+      type: array
+      description: Fixed order, zero-filled; partitions the totals.
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - contactType
+        - reports
+        - timeSpentMinutes
+        properties:
+          contactType:
+            type: string
+            maxLength: 50
+          reports:
+            type: integer
+          timeSpentMinutes:
+            type: integer
+    FriendMetricsByActivity:
+      type: array
+      description: >-
+        Fixed order, zero-filled. A report counts once per activity it
+        lists, so these overlap and may sum past the totals.
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - activityType
+        - reports
+        - timeSpentMinutes
+        properties:
+          activityType:
+            type: string
+            maxLength: 50
+          reports:
+            type: integer
+          timeSpentMinutes:
+            type: integer
+    FriendMetricsCells:
+      type: array
+      description: Contact type by activity, non-zero cells only.
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - contactType
+        - activityType
+        - reports
+        - timeSpentMinutes
+        properties:
+          contactType:
+            type: string
+            maxLength: 50
+          activityType:
+            type: string
+            maxLength: 50
+          reports:
+            type: integer
+          timeSpentMinutes:
+            type: integer
+    MetaFriendMetrics:
+      type: object
+      additionalProperties: false
+      description: >-
+        Friendly Calls & Visits across the caller's friend:read villages,
+        held reports excluded. The top-level figures count each report
+        involving any village in scope once. byVillage follows the village
+        page: a village's figures cover the reports its own volunteers or
+        members took part in, so a report involving two villages counts in
+        both and the villages' reports and time can add up to more than the
+        top-level figures. volunteersActive and membersContacted count each
+        village's own people, so those add up exactly.
+      required:
+      - villages
+      - totals
+      - byContactType
+      - byActivity
+      - cells
+      - byVillage
+      properties:
+        villages:
+          type: array
+          description: Every village in the caller's friend:read scope.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - villageId
+            - villageName
+            properties:
+              villageId:
+                $ref: '#/components/schemas/VillageId'
+              villageName:
+                $ref: '#/components/schemas/VillageName'
+        totals:
+          $ref: '#/components/schemas/FriendMetricsTotals'
+        byContactType:
+          $ref: '#/components/schemas/FriendMetricsByContactType'
+        byActivity:
+          $ref: '#/components/schemas/FriendMetricsByActivity'
+        cells:
+          $ref: '#/components/schemas/FriendMetricsCells'
+        byVillage:
+          type: array
+          description: One entry per village in `villages`, in the same order.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - villageId
+            - totals
+            - byContactType
+            - byActivity
+            - cells
+            properties:
+              villageId:
+                $ref: '#/components/schemas/VillageId'
+              totals:
+                $ref: '#/components/schemas/FriendMetricsTotals'
+              byContactType:
+                $ref: '#/components/schemas/FriendMetricsByContactType'
+              byActivity:
+                $ref: '#/components/schemas/FriendMetricsByActivity'
+              cells:
+                $ref: '#/components/schemas/FriendMetricsCells'
+    MetaMetrics:
+      type: object
+      additionalProperties: false
+      description: >-
+        villages and cells are present only with sr:read; friends only with
+        friend:read.
+      required:
+      - range
+      properties:
+        friends:
+          $ref: '#/components/schemas/MetaFriendMetrics'
         range:
           type: object
           additionalProperties: false
@@ -6966,6 +7114,12 @@ components:
           type: integer
         completedRoundTrips:
           type: integer
+        contacts:
+          type: integer
+          description: Friendly Calls & Visits contacts in range. Present only with friend:read over every listed village.
+        timeSpentMinutes:
+          type: integer
+          description: Time spent on those contacts. Present with contacts.
     MetaMetricsVolunteerCount:
       type: object
       additionalProperties: false
@@ -6994,6 +7148,12 @@ components:
           type: integer
         completedRoundTrips:
           type: integer
+        reports:
+          type: integer
+          description: Friendly Calls & Visits reports in range. Present only with friend:read over every listed village.
+        timeSpentMinutes:
+          type: integer
+          description: Time spent on those reports. Present with reports.
     VillageMetrics:
       type: object
       additionalProperties: false
@@ -7110,82 +7270,13 @@ components:
       - byMember
       properties:
         totals:
-          type: object
-          additionalProperties: false
-          required:
-          - reports
-          - timeSpentMinutes
-          - volunteersActive
-          - membersContacted
-          properties:
-            reports:
-              type: integer
-            timeSpentMinutes:
-              type: integer
-            volunteersActive:
-              type: integer
-            membersContacted:
-              type: integer
+          $ref: '#/components/schemas/FriendMetricsTotals'
         byContactType:
-          type: array
-          description: Fixed order, zero-filled; partitions the totals.
-          items:
-            type: object
-            additionalProperties: false
-            required:
-            - contactType
-            - reports
-            - timeSpentMinutes
-            properties:
-              contactType:
-                type: string
-                maxLength: 50
-              reports:
-                type: integer
-              timeSpentMinutes:
-                type: integer
+          $ref: '#/components/schemas/FriendMetricsByContactType'
         byActivity:
-          type: array
-          description: >-
-            Fixed order, zero-filled. A report counts once per activity it
-            lists, so these overlap and may sum past the totals.
-          items:
-            type: object
-            additionalProperties: false
-            required:
-            - activityType
-            - reports
-            - timeSpentMinutes
-            properties:
-              activityType:
-                type: string
-                maxLength: 50
-              reports:
-                type: integer
-              timeSpentMinutes:
-                type: integer
+          $ref: '#/components/schemas/FriendMetricsByActivity'
         cells:
-          type: array
-          description: Contact type by activity, non-zero cells only.
-          items:
-            type: object
-            additionalProperties: false
-            required:
-            - contactType
-            - activityType
-            - reports
-            - timeSpentMinutes
-            properties:
-              contactType:
-                type: string
-                maxLength: 50
-              activityType:
-                type: string
-                maxLength: 50
-              reports:
-                type: integer
-              timeSpentMinutes:
-                type: integer
+          $ref: '#/components/schemas/FriendMetricsCells'
         byVolunteer:
           type: array
           description: >-

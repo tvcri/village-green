@@ -85,12 +85,24 @@ module.exports.getVillageFriendMetrics = async function (villageId, start, end) 
     dbUtils.pool.query(byMemberSql, [start, end, villageId])
   ])
 
+  return {
+    ...shapePivots(contactRows, cellRows, { volunteersActive: byVolunteer.length, membersContacted: byMember.length }),
+    byVolunteer,
+    byMember
+  }
+}
+
+// Totals and the three pivots from raw grouped rows: contactRows
+// ({contactType, reports, timeSpentMinutes}, one per stored contact type) and
+// cellRows ({contactType, activityType, ...}, one per stored pair). Shared by
+// the village and Hub metrics so both read the same way.
+function shapePivots (contactRows, cellRows, people) {
   // Totals count every involved report, whatever its contact type.
   const totals = {
     reports: contactRows.reduce((n, r) => n + r.reports, 0),
     timeSpentMinutes: contactRows.reduce((n, r) => n + r.timeSpentMinutes, 0),
-    volunteersActive: byVolunteer.length,
-    membersContacted: byMember.length
+    volunteersActive: people.volunteersActive,
+    membersContacted: people.membersContacted
   }
   // Zero-filled, fixed order, like byCategory: chart colors stay stable.
   const zeroFill = (list, key, rows) => list.map(value => {
@@ -108,20 +120,116 @@ module.exports.getVillageFriendMetrics = async function (villageId, start, end) 
   // A report has one contact type, so an activity's count is exactly the sum
   // of its cells, including any with an unknown contact type.
   const byActivity = zeroFill(FCV_ACTIVITY_TYPES, 'activityType', activities)
-  const cells = activities
-    .filter(r => r.contactType && r.activityType)
-    .sort((a, b) =>
-      FCV_CONTACT_TYPES.indexOf(a.contactType) - FCV_CONTACT_TYPES.indexOf(b.contactType) ||
-      FCV_ACTIVITY_TYPES.indexOf(a.activityType) - FCV_ACTIVITY_TYPES.indexOf(b.activityType))
-    .map(({ contactType, activityType, reports, timeSpentMinutes }) => ({ contactType, activityType, reports, timeSpentMinutes }))
+  // Case variants canonicalize to the same pair, so merge before sorting.
+  const merged = new Map()
+  for (const r of activities) {
+    if (!r.contactType || !r.activityType) continue
+    const key = `${r.contactType}|${r.activityType}`
+    const hit = merged.get(key) ?? { contactType: r.contactType, activityType: r.activityType, reports: 0, timeSpentMinutes: 0 }
+    hit.reports += r.reports
+    hit.timeSpentMinutes += r.timeSpentMinutes
+    merged.set(key, hit)
+  }
+  const cells = [...merged.values()].sort((a, b) =>
+    FCV_CONTACT_TYPES.indexOf(a.contactType) - FCV_CONTACT_TYPES.indexOf(b.contactType) ||
+    FCV_ACTIVITY_TYPES.indexOf(a.activityType) - FCV_ACTIVITY_TYPES.indexOf(b.activityType))
+  return { totals, byContactType: zeroFill(FCV_CONTACT_TYPES, 'contactType', contacts), byActivity, cells }
+}
 
+// The `friends` block of GET /metrics (VG-202611-532). `villages` is the
+// caller's friend:read scope as [{villageId, villageName}], never empty.
+//
+// Each village's figures follow the village page exactly (the involvement
+// rule in villageInvolvementSql, from the other direction): the reports its
+// own volunteers or members took part in. A report involving two villages
+// counts in both, so village rows can add up to more than the Hub figures,
+// which count each report involving any village in scope ONCE. Volunteers and
+// members belong to one village each, so those counts do add up.
+module.exports.getHubFriendMetrics = async function (villages, start, end) {
+  const ids = villages.map(v => v.villageId)
+  const counted = 'fcv.held IS NULL AND fcv.visitDate BETWEEN ? AND ?'
+  // One row per (report, village it involves): the same rule as
+  // villageInvolvementSql, as a derived table so it can be grouped by village.
+  const involvement = `(
+    SELECT fcv.id AS submissionId, p.villageId
+      FROM fcv_submission fcv JOIN person p ON p.id = fcv.volunteerPersonId
+      WHERE ${counted} AND p.villageId IN (?)
+    UNION
+    SELECT fcv.id, p.villageId
+      FROM fcv_submission fcv
+      JOIN fcv_submission_member sm ON sm.submissionId = fcv.id
+      JOIN person p ON p.id = sm.memberPersonId
+      WHERE ${counted} AND p.villageId IN (?))`
+  const invBinds = [start, end, ids, start, end, ids]
+  const activity = `JSON_TABLE(fcv.activityTypes, '$[*]' COLUMNS (code VARCHAR(50) PATH '$')) a`
+
+  const villageContactSql = `
+    SELECT CAST(i.villageId AS CHAR) AS villageId, fcv.contactType,
+      COUNT(*) AS reports, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS timeSpentMinutes
+    FROM ${involvement} i JOIN fcv_submission fcv ON fcv.id = i.submissionId
+    GROUP BY i.villageId, fcv.contactType`
+  const hubContactSql = `
+    SELECT fcv.contactType, COUNT(*) AS reports, COALESCE(SUM(fcv.timeSpentMinutes), 0) AS timeSpentMinutes
+    FROM fcv_submission fcv
+    WHERE fcv.id IN (SELECT i.submissionId FROM ${involvement} i)
+    GROUP BY fcv.contactType`
+  // DISTINCT: a code listed twice on one report counts once (as the village
+  // query). LOWER(): JSON_TABLE compares case-sensitively.
+  const villageCellsSql = `
+    SELECT t.villageId, t.contactType, t.activityType, COUNT(*) AS reports, COALESCE(SUM(t.minutes), 0) AS timeSpentMinutes
+    FROM (SELECT DISTINCT CAST(i.villageId AS CHAR) AS villageId, fcv.id, fcv.contactType,
+            fcv.timeSpentMinutes AS minutes, LOWER(a.code) AS activityType
+          FROM ${involvement} i JOIN fcv_submission fcv ON fcv.id = i.submissionId, ${activity}
+          WHERE LOWER(a.code) IN (?)) t
+    GROUP BY t.villageId, t.contactType, t.activityType`
+  const hubCellsSql = `
+    SELECT t.contactType, t.activityType, COUNT(*) AS reports, COALESCE(SUM(t.minutes), 0) AS timeSpentMinutes
+    FROM (SELECT DISTINCT fcv.id, fcv.contactType, fcv.timeSpentMinutes AS minutes, LOWER(a.code) AS activityType
+          FROM fcv_submission fcv, ${activity}
+          WHERE fcv.id IN (SELECT i.submissionId FROM ${involvement} i) AND LOWER(a.code) IN (?)) t
+    GROUP BY t.contactType, t.activityType`
+  // A village's own people on at least one counted report.
+  const volunteersSql = `
+    SELECT CAST(p.villageId AS CHAR) AS villageId, COUNT(DISTINCT fcv.volunteerPersonId) AS n
+    FROM fcv_submission fcv JOIN person p ON p.id = fcv.volunteerPersonId
+    WHERE ${counted} AND p.villageId IN (?)
+    GROUP BY p.villageId`
+  const membersSql = `
+    SELECT CAST(p.villageId AS CHAR) AS villageId, COUNT(DISTINCT sm.memberPersonId) AS n
+    FROM fcv_submission fcv
+    JOIN fcv_submission_member sm ON sm.submissionId = fcv.id
+    JOIN person p ON p.id = sm.memberPersonId
+    WHERE ${counted} AND p.villageId IN (?)
+    GROUP BY p.villageId`
+
+  const [[villageContacts], [hubContacts], [villageCells], [hubCells], [volunteers], [members]] = await Promise.all([
+    dbUtils.pool.query(villageContactSql, invBinds),
+    dbUtils.pool.query(hubContactSql, invBinds),
+    dbUtils.pool.query(villageCellsSql, [...invBinds, FCV_ACTIVITY_TYPES]),
+    dbUtils.pool.query(hubCellsSql, [...invBinds, FCV_ACTIVITY_TYPES]),
+    dbUtils.pool.query(volunteersSql, [start, end, ids]),
+    dbUtils.pool.query(membersSql, [start, end, ids])
+  ])
+
+  const countFor = (rows, villageId) => rows.find(r => r.villageId === villageId)?.n ?? 0
+  const byVillage = villages.map(({ villageId }) => {
+    const pick = rows => rows.filter(r => r.villageId === villageId)
+    return {
+      villageId,
+      ...shapePivots(pick(villageContacts), pick(villageCells), {
+        volunteersActive: countFor(volunteers, villageId),
+        membersContacted: countFor(members, villageId)
+      })
+    }
+  })
+  const sum = key => byVillage.reduce((n, v) => n + v.totals[key], 0)
   return {
-    totals,
-    byContactType: zeroFill(FCV_CONTACT_TYPES, 'contactType', contacts),
-    byActivity,
-    cells,
-    byVolunteer,
-    byMember
+    villages,
+    ...shapePivots(hubContacts, hubCells, {
+      volunteersActive: sum('volunteersActive'),
+      membersContacted: sum('membersContacted')
+    }),
+    byVillage
   }
 }
 
