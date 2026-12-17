@@ -167,7 +167,7 @@ describe('MetaServiceRequestList CSV download', () => {
     // The inputs are v-model.lazy, so the ref only updates on `change`.
     // fireEvent.update alone fires `input` and would leave the ref untouched —
     // the assertion below would then pass without the window ever moving.
-    const fromInput = container.querySelector('#window-start')
+    const fromInput = container.querySelector('.date-range input[type="date"]')
     fromInput.value = '2026-06-01'
     await fireEvent.change(fromInput)
 
@@ -215,7 +215,7 @@ describe('MetaServiceRequestList CSV download', () => {
     const { container, findAllByText, getByTitle } = render(MetaServiceRequestList, { global: { plugins: [PrimeVue] } })
 
     await findAllByText('M-2')
-    await waitFor(() => expect(container.querySelector('#window-start')).toBeTruthy())
+    await waitFor(() => expect(container.querySelector('.date-range input[type="date"]')).toBeTruthy())
     await fireEvent.click(getByTitle('Clear all filters'))
 
     await findAllByText('M-1')

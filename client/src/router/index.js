@@ -222,7 +222,7 @@ const routes = [
   {
     path: '/meta/friends',
     name: 'meta-friends',
-    component: () => import('../features/FriendList/components/FriendList.vue'),
+    component: () => import('../features/FriendList/components/MetaFriendList.vue'),
   },
   {
     path: '/meta/mailing-labels',

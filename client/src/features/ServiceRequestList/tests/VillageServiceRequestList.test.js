@@ -163,7 +163,7 @@ describe('VillageServiceRequestList CSV download', () => {
     // The inputs are v-model.lazy, so the ref only updates on `change`.
     // fireEvent.update alone fires `input` and would leave the ref untouched —
     // the assertion below would then pass without the window ever moving.
-    const fromInput = container.querySelector('#window-start')
+    const fromInput = container.querySelector('.date-range input[type="date"]')
     fromInput.value = '2026-06-01'
     await fireEvent.change(fromInput)
 

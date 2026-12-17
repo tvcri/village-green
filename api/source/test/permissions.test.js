@@ -26,7 +26,7 @@ test('expected non-elevated permissions exist', () => {
     'member:read', 'member:write', 'member:read_financial',
     'member:read_application', 'volunteer:read_application',
     'volunteer:read', 'volunteer:write',
-    'sr:read', 'sr:write', 'friend:read', 'friend:write',
+    'sr:read', 'sr:write', 'friend:read', 'friend:read_note', 'friend:write',
     'village:read', 'village:write',
     'fcv_hold:read', 'fcv_hold:write', 'fcv_hold:resolve', 'fcv_submission:import',
   ]) {

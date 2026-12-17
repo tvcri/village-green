@@ -9,11 +9,12 @@ import { villages, serviceRequests as sr, persons } from '../../setup/fixtures.j
 //   village scope (grant carries a villageId; reach confined to it — all READ-ONLY):
 //     1 Local Service Coordinator, 2 Steering Committee — IDENTICAL bundles
 //       (person/member/volunteer/sr/friend/village :read)
-//     3 Village Lead — same reads + member:read_financial
+//     3 Village Lead — same reads + member:read_financial + friend:read_note
+//    11 FC&V Coordinator — role 1's reads + friend:read_note (see friends/notes.test.js)
 //   federation scope (villageId null; reach every village):
 //     5 Staff — all reads + writes (+ confidential/financial/inactive extras)
 //     6 Board — the six :reads only; sees everything, writes nothing
-//     7 Service Coordinator — reads + member:read_sc_note; sr:write is its ONLY write
+//     7 Service Coordinator — reads + member:read_sc_note + friend:read_note; sr:write is its ONLY write
 //     8 Sync Service — person read/write, member/volunteer read, donor read/write,
 //       sync read/write; the vg-sync service account, no UI user
 //     9 Mailchimp Sync — person/member/volunteer/donor :read only; the Mailchimp
