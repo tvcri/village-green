@@ -76,13 +76,27 @@ describe('VillageList', () => {
     expect(routerPush).toHaveBeenCalledWith({ name: 'village-detail', params: { villageId: '42' } })
   })
 
-  it('omits the people and request bands when the projections are absent', async () => {
-    getVillages.mockResolvedValue([village('1', 'Bare Village', undefined, undefined)])
+  it('shows dashes for a village with no people', async () => {
+    // What the API sends: no row to group, so null; SUM over no requests, so nulls.
+    getVillages.mockResolvedValue([village('1', 'Empty Village', null, { open: null, confirmed: null })])
     const { container } = renderList()
 
-    await waitFor(() => expect(screen.getByText('Bare Village')).toBeInTheDocument())
-    expect(container.querySelector('.people-band')).toBeNull()
-    expect(container.querySelector('.request-band')).toBeNull()
+    await waitFor(() => expect(screen.getByText('Empty Village')).toBeInTheDocument())
+    const texts = (selector) => [...container.querySelectorAll(selector)].map(e => e.textContent)
+    expect(texts('.people-value')).toEqual(['–', '–'])
+    expect(texts('.request-value')).toEqual(['–', '–'])
+    const badge = container.querySelector('.name-band-total')
+    expect(badge.textContent).toBe('–')
+    expect(badge).toHaveAttribute('aria-label', 'No members or volunteers yet.')
+  })
+
+  it('keeps zeros for a village that has people but no requests', async () => {
+    getVillages.mockResolvedValue([village('1', 'Quiet Village', { member: 5, volunteer: 0, both: 0 }, { open: null, confirmed: null })])
+    const { container } = renderList()
+
+    await waitFor(() => expect(screen.getByText('Quiet Village')).toBeInTheDocument())
+    expect([...container.querySelectorAll('.people-value')].map(e => e.textContent)).toEqual(['5', '0'])
+    expect([...container.querySelectorAll('.request-value')].map(e => e.textContent)).toEqual(['0', '0'])
   })
 
   it('shows an inline message, not a crash, when access is denied', async () => {
