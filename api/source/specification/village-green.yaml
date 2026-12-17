@@ -5002,6 +5002,10 @@ components:
           type: array
           items: { $ref: '#/components/schemas/CircleId' }
           uniqueItems: true
+        duesLevel:
+          type: string
+          nullable: true
+          enum: [Sustaining, Standard, Partially Sponsored, Membership Assistance, null]
         householdDues:
           type: number
           nullable: true
@@ -5046,6 +5050,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/CircleId' }
           uniqueItems: true
+        duesLevel:       { type: string, enum: [Sustaining, Standard, Partially Sponsored, Membership Assistance] }
         householdDues:   { type: number }
         quickbooksKey:   { type: string, maxLength: 50 }
         printedNewsletter: { type: boolean }
@@ -5139,6 +5144,10 @@ components:
         circlePreferences:
           type: array
           items: { $ref: '#/components/schemas/Circle' }
+        duesLevel:
+          type: string
+          nullable: true
+          enum: [Sustaining, Standard, Partially Sponsored, Membership Assistance, null]
         householdDues:
           type: number
           nullable: true

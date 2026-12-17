@@ -327,6 +327,11 @@ const copyEmail = async (email) => {
           <span class="value">{{ person.householdSize }}</span>
         </div>
 
+        <div v-if="person.duesLevel" class="detail-field">
+          <span class="label">Dues Level</span>
+          <span class="value">{{ person.duesLevel }}</span>
+        </div>
+
         <div v-if="person.householdDues != null" class="detail-field">
           <span class="label">Household Dues</span>
           <span class="value">{{ Number(person.householdDues).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) }}</span>

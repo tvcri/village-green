@@ -32,7 +32,7 @@ const form = reactive({
   // A new grant starts Pending, matching the application import: the welcome
   // email (sent on activation) waits until the status is set Active. An
   // existing member's stored status overwrites this in onMounted.
-  status: 'Pending', dropReasonId: null, householdSize: null, householdDues: null,
+  status: 'Pending', dropReasonId: null, householdSize: null, duesLevel: null, householdDues: null,
   quickbooksKey: '', printedNewsletter: false,
   scNotes: '', statusChangeNotes: '', miscNotes: '',
 })
@@ -185,6 +185,7 @@ function back () { router.push({ name: 'meta-person-detail', params: { personId:
           v-model:join-date="form.joinDate"
           v-model:drop-reason-id="form.dropReasonId"
           v-model:household-size="form.householdSize"
+          v-model:dues-level="form.duesLevel"
           v-model:household-dues="form.householdDues"
           v-model:quickbooks-key="form.quickbooksKey"
           v-model:printed-newsletter="form.printedNewsletter"
