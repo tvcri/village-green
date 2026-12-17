@@ -9,7 +9,8 @@ export const siblingGroups = {
     { name: 'members', label: 'Members' },
     { name: 'volunteers', label: 'Volunteers' },
     { name: 'service-requests', label: 'Service Requests' },
-    { name: 'metrics', label: 'Metrics' }
+    { name: 'metrics', label: 'Metrics' },
+    { name: 'friends', label: 'Friends' }
   ]
 }
 

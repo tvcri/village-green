@@ -3,11 +3,11 @@ import { ref, computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
-import Button from 'primevue/button'
-import Select from 'primevue/select'
+import TableFooter from '../../../components/TableFooter.vue'
 import { useAnalytics } from '../../../shared/composables/useAnalytics.js'
 import { useStatusSeverity } from '../../../shared/composables/useStatusSeverity.js'
 import { formatServiceDate, serviceDateTimeSortKey } from '../lib/timeFields.js'
+import { summarize } from '../lib/destinations.js'
 
 defineOptions({ name: 'ServiceRequestTable' })
 
@@ -17,6 +17,10 @@ const props = defineProps({
   hasLoadedOnce: { type: Boolean, required: true },
   error: { type: Error, required: true },
   showVillageColumn: { type: Boolean, default: false },
+  // Comma-joined status names for the empty state, e.g. 'Open, Confirmed'.
+  // '' when no status filter is active, which reads as "all statuses" and so
+  // has nothing to name. Defaulted so existing callers need not pass it.
+  statusFilterLabel: { type: String, default: '' },
   flashRowId: { type: [String, Number], default: null },
   // Initial serviceDate sort: 1 = ascending (soonest first), -1 = descending.
   // The lists default to ascending so upcoming work reads in the order it will
@@ -70,9 +74,7 @@ const compareDateTime = (a, b) =>
 // DataTable: PrimeVue's sort() substitutes nullSortOrder whenever either side
 // is empty, so the table relocates empty values on its own. Without this guard
 // the cards keep them mid-list and the two views disagree.
-const compareField = (field, dir) => (a, b) => {
-  const av = a?.[field]
-  const bv = b?.[field]
+const compareValues = (av, bv, dir) => {
   if (av == null && bv == null) return 0
   if (av == null) return 1
   if (bv == null) return -1
@@ -80,6 +82,16 @@ const compareField = (field, dir) => (a, b) => {
     ? av - bv
     : String(av).localeCompare(String(bv))
   return dir * result
+}
+
+// The Destination column sorts on the first destination's city, which the API
+// no longer sends as a flat field; read it through an accessor.
+const sortAccessors = {
+  firstCity: (row) => row.destinations?.[0]?.city
+}
+const compareField = (field, dir) => {
+  const read = sortAccessors[field] ?? ((row) => row?.[field])
+  return (a, b) => compareValues(read(a), read(b), dir)
 }
 
 const sortedRows = computed(() => {
@@ -118,7 +130,8 @@ const rowClass = computed(() => {
       <p>Unable to load service requests. Please try again.</p>
     </div>
     <div v-else-if="!rows.length" class="empty-state">
-      <p>No service requests found</p>
+      <p v-if="statusFilterLabel">No service requests found with status {{ statusFilterLabel }}</p>
+      <p v-else>No service requests found</p>
     </div>
 
     <DataTable
@@ -141,14 +154,10 @@ const rowClass = computed(() => {
       @row-click="(event) => emit('row-click', event)"
       @filter="trackEvent('filter_applied')"
     >
-      <template #paginatorcontainer="{ first, last, page, pageCount, prevPageCallback, nextPageCallback, totalRecords }">
-        <div class="paginator-container">
-          <Button icon="pi pi-chevron-left" text rounded @click="prevPageCallback" :disabled="page === 0" />
-          <span class="paginator-info">{{ first }}–{{ last }} of {{ totalRecords }}</span>
-          <Button icon="pi pi-chevron-right" text rounded @click="nextPageCallback" :disabled="page === pageCount - 1" />
-          <Select v-model="pageRows" :options="[10, 25, 50, 100]" />
+      <template #paginatorcontainer="footer">
+        <TableFooter v-bind="footer" v-model="pageRows">
           <slot name="paginator-extra" />
-        </div>
+        </TableFooter>
       </template>
 
       <Column field="serviceDate" header="Date" sortable style="width: 17%">
@@ -165,7 +174,9 @@ const rowClass = computed(() => {
       </Column>
       <Column field="memberFullName" header="Member" sortable style="width: 15%"></Column>
       <Column field="volunteerFullName" header="Volunteer" sortable style="width: 15%"></Column>
-      <Column field="city" header="Destination" sortable style="width: 13%"></Column>
+      <Column field="firstCity" header="Destination" sortable style="width: 13%">
+        <template #body="slotProps">{{ summarize(slotProps.data.destinations, 'city') }}</template>
+      </Column>
       <Column field="displayNumber" header="#" sortable style="width: 6%;">
           
         <template #body="slotProps">{{ slotProps.data.displayNumber ?? '—' }}</template>
@@ -195,7 +206,7 @@ const rowClass = computed(() => {
         <div class="card-row"><span class="label">Member:</span><span>{{ request.memberFullName ?? '—' }}</span></div>
         <div class="card-row"><span class="label">Volunteer:</span><span>{{ request.volunteerFullName ?? '—' }}</span></div>
         <div class="card-row"><span class="label">Start:</span><span>{{ formatServiceDate(request.serviceDate, { weekday: true }) || '—' }}</span></div>
-        <div class="card-row"><span class="label">City:</span><span>{{ request.city ?? '—' }}</span></div>
+        <div class="card-row"><span class="label">City:</span><span>{{ summarize(request.destinations, 'city') || '—' }}</span></div>
       </div>
     </div>
   </div>

@@ -4,20 +4,22 @@ import { useRouter, useRoute } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
-import Button from 'primevue/button'
-import Select from 'primevue/select'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
+import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import ExportButton from '../../../components/ExportButton.vue'
+import TableFooter from '../../../components/TableFooter.vue'
+import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { useDebouncedRef } from '../../../shared/composables/useDebouncedRef.js'
 import { getVillageMembers } from '../api/memberApi.js'
 import { getVillagePersons } from '../../../shared/api/villageApi.js'
-import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
+import { toCsv, downloadCsv, flagColumn } from '../../../shared/lib/csvUtils.js'
 import { setPendingHighlight, consumePendingHighlight } from '../../../shared/lib/pendingHighlight.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
+import { personExportColumns, personExportValues } from '../../../shared/lib/personExport.js'
 import { useAnalytics } from '../../../shared/composables/useAnalytics.js'
 
 defineOptions({ name: 'MemberList' })
@@ -40,8 +42,19 @@ onMounted(() => {
 })
 
 const villageId = computed(() => route.params.villageId)
+const { hasPermission } = useCurrentUser()
+
+// person:read_birth_date: the API omits birthDate for holders without it, so
+// the export drops the column rather than shipping it empty.
+const canReadBirthDate = computed(() => hasPermission('person:read_birth_date', villageId.value))
+const canReadBirthMonth = computed(() => hasPermission('person:read_birth_month', villageId.value))
+// person:read_demographics, the same way, for gender/ethnicity/race/veteran.
+const canReadDemographics = computed(() => hasPermission('person:read_demographics', villageId.value))
+// The API returns isAlsoVolunteer only with volunteer:read.
+const canReadVolunteers = computed(() => hasPermission('volunteer:read', villageId.value))
 const isCreatingSheet = ref(false)
 const searchText = useDebouncedRef('', 300)
+const bothRolesOnly = ref(false)
 const pageRows = ref(10)
 const sortField = ref('fullName')
 const sortDir = ref('asc')
@@ -65,6 +78,7 @@ const fetchedByWatch = ref(false)
 const { pause: pauseVillageWatch, resume: resumeVillageWatch } = watch(() => route.params.villageId, () => {
   fetchedByWatch.value = true
   searchText.immediate('')
+  bothRolesOnly.value = false
   fetchMembers()
   persons.value = null
 })
@@ -91,6 +105,7 @@ onActivated(() => {
   }
   navigatedToDetail.value = false
   searchText.immediate('')
+  bothRolesOnly.value = false
   fetchMembers()
   persons.value = null
 })
@@ -99,7 +114,8 @@ const filteredMembers = computed(() => {
   if (!Array.isArray(members.value)) return []
 
   let result = members.value.filter(m =>
-    m.fullName?.toLowerCase().includes(searchText.value.toLowerCase())
+    m.fullName?.toLowerCase().includes(searchText.value.toLowerCase()) &&
+    (!bothRolesOnly.value || m.isAlsoVolunteer)
   )
 
   result.sort((a, b) => {
@@ -118,7 +134,16 @@ const membersForCsv = computed(() => {
   if (!Array.isArray(persons.value)) return []
   return filteredMembers.value.map(m => {
     const p = persons.value?.find(p => p.personId === m.personId) ?? {}
-    return { ...p, ...m }
+    return {
+      fullName: m.fullName,
+      memberNumber: m.memberNumber,
+      memberLevel: m.memberLevel,
+      joinDate: m.joinDate,
+      serviceNotes: m.serviceNotes,
+      circlePreferences: (m.circlePreferences ?? []).map(c => c.name).join(', '),
+      isAlsoVolunteer: m.isAlsoVolunteer ? 1 : 0,
+      ...personExportValues(p),
+    }
   })
 })
 
@@ -134,30 +159,21 @@ const navigateToMember = (member) => {
   })
 }
 
-const columnsForCsv = [
+// Member columns first, then the person block every roster download shares.
+const columnsForCsv = computed(() => [
   { header: 'Full Name', key: 'fullName' },
   { header: 'Member #', key: 'memberNumber' },
   { header: 'Member Level', key: 'memberLevel' },
   { header: 'Join Date', key: 'joinDate' },
   { header: 'Service Notes', key: 'serviceNotes' },
-  { header: 'Email', key: 'email' },
-  { header: 'Phone', key: 'phone' },
-  { header: 'Cell', key: 'cell' },
-  { header: 'Address', key: 'address' },
-  { header: 'City', key: 'city' },
-  { header: 'State', key: 'state' },
-  { header: 'Zip', key: 'zip' },
-  { header: 'Municipality', key: 'town' },
-  { header: 'Birth Date', key: 'birthDate' },
-  { header: 'Emergency Contact Name', key: 'emergencyContactName' },
-  { header: 'Emergency Contact Relationship', key: 'emergencyContactRelationship' },
-  { header: 'Emergency Contact Phone', key: 'emergencyContactPhone' },
-  { header: 'Emergency Contact Email', key: 'emergencyContactEmail' }
-]
+  { header: 'Prefers a Volunteer From', key: 'circlePreferences' },
+  ...(canReadVolunteers.value ? [flagColumn('Also a Volunteer', 'isAlsoVolunteer')] : []),
+  ...personExportColumns({ birthDate: canReadBirthDate.value, birthMonth: canReadBirthMonth.value, demographics: canReadDemographics.value }),
+])
 
 const handleDownloadCsv = async () => {
   if (!persons.value) await fetchPersons()
-  const csv = toCsv(membersForCsv.value, columnsForCsv)
+  const csv = toCsv(membersForCsv.value, columnsForCsv.value)
   const villageName = persons.value?.[0]?.village?.name || 'village'
   const filename = `${villageName}-members.csv`
   downloadCsv(csv, filename)
@@ -173,7 +189,7 @@ async function handleCreateSheet() {
 
     const result = await createSheet(
       membersForCsv.value,
-      columnsForCsv,
+      columnsForCsv.value,
       sheetName
     )
 
@@ -241,6 +257,10 @@ async function handleCreateSheet() {
           />
           <InputIcon v-if="searchText" class="pi pi-times" style="cursor: pointer" @click.stop="clearSearch" />
         </IconField>
+        <div v-if="canReadVolunteers" class="role-filter">
+          <Checkbox v-model="bothRolesOnly" input-id="both-roles" binary />
+          <label for="both-roles">Both roles</label>
+        </div>
       </div>
     </div>
 
@@ -274,22 +294,18 @@ async function handleCreateSheet() {
       @row-click="(event) => navigateToMember(event.data)"
       @filter="trackEvent('filter_applied')"
     >
-      <template #paginatorcontainer="{ first, last, page, pageCount, prevPageCallback, nextPageCallback, totalRecords }">
-        <div class="paginator-container">
-          <Button icon="pi pi-chevron-left" text rounded @click="prevPageCallback" :disabled="page === 0" />
-          <span class="paginator-info">{{ first }}–{{ last }} of {{ totalRecords }}</span>
-          <Button icon="pi pi-chevron-right" text rounded @click="nextPageCallback" :disabled="page === pageCount - 1" />
-          <Select v-model="pageRows" :options="[10, 25, 50, 100]" />
+      <template #paginatorcontainer="footer">
+        <TableFooter v-bind="footer" v-model="pageRows">
           <ExportButton
             :disabled="isLoading || isCreatingSheet"
             @download="handleDownloadCsv"
             @export="handleCreateSheet"
           />
-        </div>
+        </TableFooter>
       </template>
 
       <Column field="fullName" header="Name" sortable style="width: 25%"></Column>
-      <Column header="Level" sortable style="width: 25%">
+      <Column header="Level" sortable style="width: 20%">
         <template #body="slotProps">
           <Tag
             v-if="slotProps.data.memberLevel"
@@ -299,8 +315,13 @@ async function handleCreateSheet() {
           <span v-else class="text-dim">—</span>
         </template>
       </Column>
-      <Column field="joinDate" header="Join Date" sortable style="width: 25%"></Column>
-      <Column field="memberNumber" header="Member #" sortable style="width: 25%"></Column>
+      <Column field="joinDate" header="Join Date" sortable style="width: 20%"></Column>
+      <Column field="memberNumber" header="Member #" sortable style="width: 20%"></Column>
+      <Column v-if="canReadVolunteers" field="isAlsoVolunteer" header="Volunteer" sortable style="width: 15%">
+        <template #body="slotProps">
+          <i v-if="slotProps.data.isAlsoVolunteer" class="pi pi-check" aria-label="Also a volunteer"></i>
+        </template>
+      </Column>
     </DataTable>
 
     <!-- Mobile Card List -->
@@ -330,6 +351,10 @@ async function handleCreateSheet() {
           <span class="label">Joined:</span>
           <span>{{ member.joinDate ?? '—' }}</span>
         </div>
+        <div v-if="canReadVolunteers && member.isAlsoVolunteer" class="card-row">
+          <span class="label">Also a volunteer</span>
+          <i class="pi pi-check"></i>
+        </div>
       </div>
     </div>
   </div>
@@ -356,6 +381,18 @@ h1 {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+.role-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.role-filter label {
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--color-text-primary);
 }
 
 .loading-state,

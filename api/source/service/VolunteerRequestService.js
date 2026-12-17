@@ -10,7 +10,7 @@ const AuditService = require('./audit/AuditService')
 // iff its serviceName matches that capability's prefix or exact match. The
 // colon-terminated prefixes ('Ride:', 'Errand:') cover every subtype AND absorb
 // the legacy whitespace-after-colon variants, since the match cut is at the colon.
-// Capabilities with no service type (Friends, Steering Committee) derive to NULL.
+// Capabilities with no service type (Friends) derive to NULL.
 module.exports.buildCapabilityPrefixCase = function () {
   const whens = dbUtils.SERVICE_CATEGORIES
     .filter(c => c.capability)
@@ -82,14 +82,14 @@ function baseColumns() {
     "CAST(IF(sr.timesFlexible, 'true', 'false') AS JSON) AS timesFlexible",
     'sr.instructions AS instructions',
     'sr.description AS description',
-    'sr.destination AS destination',
-    'sr.address AS address',
-    'sr.city AS city',
-    'sr.state AS state',
-    'sr.zip AS zip',
-    'sr.phone AS phone',
+    // The member's standing service notes. Not gated by ownership: every
+    // request email, including the Open broadcast, already carries them as
+    // "Members Special Instructions" (vg-email-sidecar templates.js).
+    'm.serviceNotes AS memberServiceNotes',
+    `${dbUtils.srDestinationsJson('sr')} AS destinations`,
     `IF(sr.memberPersonId IS NOT NULL, JSON_OBJECT(
       'fullName', mp.fullName,
+      'displayName', mp.displayName,
       'firstName', mp.firstName,
       'lastName', mp.lastName,
       'address', mp.address,
@@ -132,6 +132,7 @@ function baseJoins() {
     'service_request sr',
     'JOIN village v ON sr.villageId = v.id',
     'LEFT JOIN person mp ON sr.memberPersonId = mp.id',
+    'LEFT JOIN member m ON sr.memberPersonId = m.personId',
     'LEFT JOIN person vp ON sr.volunteerPersonId = vp.id',
   ])
 }

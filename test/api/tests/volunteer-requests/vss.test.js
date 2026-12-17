@@ -50,7 +50,7 @@ async function openRequest ({ serviceName = 'Ride: Medical appointment', village
       villageId: String(villageId),
       memberPersonId: String(villageId === villages.quahog.id ? persons.quahogMember.id : persons.innsmouthMember.id),
       serviceName,
-      destination: 'Somewhere',
+      destinations: [{ destination: 'Somewhere' }],
       serviceDate: '2026-08-01',
     },
   })
@@ -129,6 +129,40 @@ test('scope=open omits the volunteer-only columns', async () => {
   for (const field of ['emergencyContact', 'volunteerAddress', 'volunteerPersonId']) {
     assert.ok(!(field in row), `scope=open must not carry ${field}`)
   }
+})
+
+// The member's service notes are NOT volunteer-only: the Open broadcast email
+// already sends them ("Members Special Instructions"), so scope=open and the
+// single GET of an Open request both carry them, to a volunteer who owns nothing.
+test('memberServiceNotes reaches volunteers on Open requests (list and single GET)', async () => {
+  const notes = 'Uses a walker; ring the side door.'
+  const memberPersonId = persons.quahogMember.id
+  const [[{ serviceNotes: original }]] = await withDb(c =>
+    c.query('SELECT serviceNotes FROM member WHERE personId = ?', [memberPersonId]))
+  await withDb(c => c.query('UPDATE member SET serviceNotes = ? WHERE personId = ?', [notes, memberPersonId]))
+  try {
+    const id = await openRequest()
+
+    const list = await vgCall('getVolunteerRequests', { scope: 'open' }, { token: vssJoe })
+    assert.equal(list.status, 200)
+    const row = list.json.find(r => String(r.serviceRequestId) === id)
+    assert.ok(row, 'the open request is listed')
+    assert.equal(row.memberServiceNotes, notes)
+
+    const single = await vgCall('getVolunteerRequest', { serviceRequestId: id }, { token: vssJoe })
+    assert.equal(single.status, 200)
+    assert.equal(single.json.memberServiceNotes, notes)
+  } finally {
+    await withDb(c => c.query('UPDATE member SET serviceNotes = ? WHERE personId = ?', [original, memberPersonId]))
+  }
+})
+
+test('memberServiceNotes is null, not missing, when the member has none', async () => {
+  const id = await openRequest({ villageId: villages.innsmouth.id })
+  const { status, json } = await vgCall('getVolunteerRequest', { serviceRequestId: id }, { token: vssJoe })
+  assert.equal(status, 200)
+  assert.ok('memberServiceNotes' in json)
+  assert.equal(json.memberServiceNotes, null)
 })
 
 // ---- sign-up (GREEN) ----
@@ -276,4 +310,61 @@ test('GET one on a capability-mismatched request -> 404', async () => {
   const errand = await openRequest({ serviceName: 'Errand: Grocery pickup' })
   const { status } = await vgCall('getVolunteerRequest', { serviceRequestId: errand }, { token: vssJoe })
   assert.equal(status, 404)
+})
+
+// ---- running-text names keep the suffix (0027 moved it out of lastName) ----
+
+test('member contact and GET /user volunteers carry displayName, suffix included', async () => {
+  const ids = [persons.quahogMember.id, persons.quahogVolunteer.id]
+  await withDb(conn => conn.query("UPDATE person SET suffix = 'Jr.' WHERE id IN (?)", [ids]))
+  try {
+    const id = await openRequest()
+    await vgCall('signUpVolunteerRequest', { serviceRequestId: id }, { token: vssJoe, body: { personId: quahogPerson } })
+    const one = await vgCall('getVolunteerRequest', { serviceRequestId: id }, { token: vssJoe })
+    assert.equal(one.status, 200)
+    assert.equal(one.json.member.displayName, 'Peter Griffin Jr.')
+
+    const user = await vgCall('getUser', {}, { token: vssJoe })
+    const joe = user.json.volunteers.find(v => String(v.personId) === quahogPerson)
+    assert.equal(joe.displayName, 'Joe Swanson Jr.')
+  }
+  finally {
+    await withDb(conn => conn.query('UPDATE person SET suffix = NULL WHERE id IN (?)', [ids]))
+  }
+})
+
+// ---- a Pending volunteer row carries no VSS identity ----
+
+test('a Pending vssJoe volunteer row loses VSS access', async () => {
+  // Fixtures are shared and order-dependent: set both matching rows Pending,
+  // then restore Active in finally.
+  const personIds = [persons.quahogVolunteer.id, persons.vssHouseholdSibling.id]
+  await withDb(c => c.query("UPDATE volunteer SET status = 'Pending' WHERE personId IN (?)", [personIds]))
+  try {
+    const { status } = await vgCall('getVolunteerRequests', { scope: 'open' }, { token: vssJoe })
+    assert.equal(status, 403)
+  }
+  finally {
+    await withDb(c => c.query("UPDATE volunteer SET status = 'Active' WHERE personId IN (?)", [personIds]))
+  }
+})
+
+// ---- a pause blocks coordinator assignment, never self sign-up (spec 4.2) ----
+
+test('a paused volunteer can still sign themselves up', async () => {
+  const id = await openRequest()
+  await withDb(c => c.query(
+    `INSERT INTO volunteer_pause (volunteerId, startDate, endDate, scope)
+     SELECT id, '2026-07-01', '2026-09-01', 'window' FROM volunteer WHERE personId = ?`, [quahogPerson]))
+  try {
+    const { status } = await vgCall('signUpVolunteerRequest', { serviceRequestId: id }, {
+      token: vssJoe, body: { personId: quahogPerson },
+    })
+    assert.equal(status, 200)
+    assert.equal((await statusOf(id)).status, 'Confirmed')
+  }
+  finally {
+    await withDb(c => c.query(
+      'DELETE FROM volunteer_pause WHERE volunteerId IN (SELECT id FROM volunteer WHERE personId = ?)', [quahogPerson]))
+  }
 })

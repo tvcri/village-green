@@ -38,14 +38,51 @@ const shapes = {
     ],
     // enrollment_request/fcv_submission reference person but are their own
     // records, not attributes of the person — deliberately not folded.
-    relatedTables: ['enrollment_request', 'fcv_submission'],
+    // person_image: images carry no history (Chris Daley, Part 4) — deliberately not folded.
+    // fcv_name_match/fcv_hold: the JotForm sync's remembered name matches and
+    // holds (0037); no FK, like the sync_* tables.
+    // fcv_submission_member: the members a report names (0039); the report is
+    // the record, so it is listed rather than folded.
+    // sync_field/sync_hold/sync_log: the LGL sync's own records about a person
+    // (0033). They carry no FK, so the boot scan never sees them; listed so the
+    // registry still names every table that holds a personId.
+    relatedTables: ['enrollment_request', 'fcv_hold', 'fcv_name_match', 'fcv_submission', 'fcv_submission_member', 'person_image', 'sync_field', 'sync_hold', 'sync_log'],
     sets: {
-      communities: {
+      circles: {
         kind: 'values',
-        table: 'person_community',
-        sourceColumns: ['id', 'personId', 'communityId'],
+        table: 'person_circle',
+        sourceColumns: ['id', 'personId', 'circleId'],
         sql: `SELECT c.name AS label
-              FROM person_community pc JOIN community c ON c.id = pc.communityId
+              FROM person_circle pc JOIN circle c ON c.id = pc.circleId
+              WHERE pc.personId = ?`,
+      },
+      races: {
+        kind: 'values',
+        table: 'person_race',
+        sourceColumns: ['id', 'personId', 'raceId'],
+        sql: `SELECT r.name AS label
+              FROM person_race pr JOIN race r ON r.id = pr.raceId
+              WHERE pr.personId = ?`,
+      },
+      languages: {
+        kind: 'keyed',
+        key: 'k',
+        table: 'person_language',
+        sourceColumns: ['id', 'personId', 'languageId', 'isPreferred'],
+        sql: `SELECT l.name AS k, pl.isPreferred != 0 AS isPreferred
+              FROM person_language pl JOIN language l ON l.id = pl.languageId
+              WHERE pl.personId = ?`,
+      },
+      contacts: {
+        kind: 'values',
+        table: 'person_contact',
+        sourceColumns: ['id', 'personId', 'name', 'relationship', 'phone', 'email', 'isPrimary', 'sequence'],
+        // Values, not keyed: name is free text (no uniqueness) and ids regenerate
+        // on PATCH, so a keyed diff would collapse duplicate names. The label
+        // carries the whole row, so any edit reads as remove + add.
+        sql: `SELECT CONCAT_WS(' · ', pc.name, pc.relationship, pc.phone, pc.email,
+                               IF(pc.isPrimary, 'primary', NULL)) AS label
+              FROM person_contact pc
               WHERE pc.personId = ?`,
       },
       disabilities: {
@@ -62,6 +99,22 @@ const shapes = {
 
   member: {
     table: 'member',
+    relatedTables: [],
+    sets: {
+      circlePreferences: {
+        kind: 'values',
+        table: 'member_circle_preference',
+        sourceColumns: ['id', 'memberId', 'circleId'],
+        sql: `SELECT c.name AS label
+              FROM member_circle_preference mcp JOIN circle c ON c.id = mcp.circleId
+              WHERE mcp.memberId = ?`,
+      },
+    },
+  },
+
+  // LGL-sourced; written only through the donor endpoints (import/integration).
+  donor: {
+    table: 'donor',
     relatedTables: [],
     sets: {},
   },
@@ -92,14 +145,72 @@ const shapes = {
         table: 'volunteer_vetting',
         sourceColumns: ['id', 'volunteerId', 'vettingTypeId', 'dateEntered', 'dateExpired', 'additionalData', 'notes'],
         // Natural key mirrors UNIQUE(volunteerId, vettingTypeId, dateEntered).
-        // additionalData/notes are not rendered into diffs (they are also
-        // dropped by replaceVettings — pre-existing, see plan).
+        // additionalData/notes are not rendered into diffs.
         sql: `SELECT CONCAT(vt.name, ' ', DATE_FORMAT(vv.dateEntered, '%Y-%m-%d')) AS k,
                      vt.name AS vettingType,
                      DATE_FORMAT(vv.dateEntered, '%Y-%m-%d') AS dateEntered,
                      DATE_FORMAT(vv.dateExpired, '%Y-%m-%d') AS dateExpired
               FROM volunteer_vetting vv JOIN vetting_type vt ON vt.id = vv.vettingTypeId
               WHERE vv.volunteerId = ?`,
+      },
+      // Repeat completions are separate rows, so the key carries the date.
+      trainings: {
+        kind: 'keyed',
+        key: 'k',
+        table: 'volunteer_training',
+        sourceColumns: ['id', 'volunteerId', 'trainingId', 'completedDate', 'completedKey', 'notes'],
+        sql: `SELECT CONCAT(t.name, ' ', COALESCE(DATE_FORMAT(vt.completedDate, '%Y-%m-%d'), 'undated')) AS k,
+                     t.name AS training,
+                     DATE_FORMAT(vt.completedDate, '%Y-%m-%d') AS completedDate,
+                     vt.notes
+              FROM volunteer_training vt JOIN training t ON t.id = vt.trainingId
+              WHERE vt.volunteerId = ?`,
+      },
+      positions: {
+        kind: 'values',
+        table: 'volunteer_position',
+        sourceColumns: ['id', 'volunteerId', 'positionId', 'villageId', 'circleId', 'villageKey', 'circleKey'],
+        sql: `SELECT CONCAT(pos.name, COALESCE(CONCAT(' — ', v.name), CONCAT(' — ', c.name), '')) AS label
+              FROM volunteer_position vp
+              JOIN \`position\` pos ON pos.id = vp.positionId
+              LEFT JOIN village v ON v.id = vp.villageId
+              LEFT JOIN circle c ON c.id = vp.circleId
+              WHERE vp.volunteerId = ?`,
+      },
+      // One rule per volunteer; PK is volunteerId (no id column).
+      pause: {
+        kind: 'values',
+        table: 'volunteer_pause',
+        sourceColumns: ['volunteerId', 'startDate', 'endDate', 'scope'],
+        sql: `SELECT CONCAT(vp.scope, ' ', COALESCE(DATE_FORMAT(vp.startDate, '%Y-%m-%d'), '…'),
+                            ' to ', COALESCE(DATE_FORMAT(vp.endDate, '%Y-%m-%d'), '…')) AS label
+              FROM volunteer_pause vp
+              WHERE vp.volunteerId = ?`,
+      },
+    },
+  },
+
+  // Volunteer catalogs (trainings/positions spec). The volunteer-side
+  // junctions are folded into the volunteer shape, not here.
+  training: {
+    table: 'training',
+    // position_training's training FK: the link is recorded on the position.
+    relatedTables: ['volunteer_training', 'position_training'],
+    sets: {},
+  },
+  member_drop_reason: { table: 'member_drop_reason', relatedTables: [], sets: {} },
+  volunteer_drop_reason: { table: 'volunteer_drop_reason', relatedTables: [], sets: {} },
+  position: {
+    table: 'position',
+    relatedTables: ['volunteer_position'],
+    sets: {
+      trainings: {
+        kind: 'values',
+        table: 'position_training',
+        sourceColumns: ['positionId', 'trainingId'],
+        sql: `SELECT t.name AS label
+              FROM position_training pt JOIN training t ON t.id = pt.trainingId
+              WHERE pt.positionId = ?`,
       },
     },
   },
@@ -132,6 +243,18 @@ const shapes = {
     },
   },
 
+  // A staff answer to a JotForm sync hold (FcvSyncService.resolveHold). The
+  // entity is the hold; the row is never read back through readShape: the
+  // service records a hand-built before/after of what the answer changed
+  // (the remembered name match; a date hold's report decision; or, for one
+  // report of a name hold, reportDecision { submissionId, decision }).
+  fcvHold: {
+    table: 'fcv_hold',
+    idColumn: 'holdId',
+    relatedTables: [],
+    sets: {},
+  },
+
   serviceRequest: {
     table: 'service_request',
     extras: [
@@ -142,7 +265,21 @@ const shapes = {
     // vssUserId/vssModifiedAt) are captured like every other column now;
     // their VSS meaning is documented where they are written.
     relatedTables: ['notification_event'],
-    sets: {},
+    sets: {
+      // Values, not keyed: ids are reissued on every save, so the label carries
+      // the row's content and any edit reads as remove + add. The label is
+      // prefixed with the row's position so a reorder, or the removal of one of
+      // two identical destinations, still changes the set. Ids stay out of it.
+      destinations: {
+        kind: 'values',
+        table: 'service_request_destination',
+        sourceColumns: ['id', 'serviceRequestId', 'destination', 'address', 'city', 'state', 'zip', 'phone'],
+        sql: `SELECT CONCAT(ROW_NUMBER() OVER (ORDER BY id), '. ',
+                     CONCAT_WS(', ', destination, address, city, state, zip, phone)) AS label
+              FROM service_request_destination
+              WHERE serviceRequestId = ?`,
+      },
+    },
   },
 }
 

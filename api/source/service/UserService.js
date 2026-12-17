@@ -154,6 +154,21 @@ exports.queryUsers = async function (inProjection, inPredicates, userObject) {
     predicates.statements.push('ud.status = ?')
     predicates.binds.push(inPredicates.status)
   }
+
+  // Task users (0024) live in user_data only because audit_event.userId is a
+  // NOT NULL FK and the scheduled event needed a real actor row. They are not
+  // members of the administered user collection: they cannot authenticate,
+  // hold no meaningful grants, and carry no claims. getUsers opts in to
+  // excluding them so every consumer of the collection — admin table, count,
+  // export — gets humans by default.
+  //
+  // Deliberately opt-in rather than unconditional: getUserByUserId,
+  // getUserByUsername and deleteUser share queryUsers and must still resolve
+  // the row by id/username, or the task actor becomes unfetchable and
+  // undeletable through the API.
+  if (inPredicates.excludeTaskUsers) {
+    predicates.statements.push('ud.taskName is null')
+  }
   
   if (needsCollectionGrantees) {
     ctes.push(dbUtils.sqlGrantees({userId: inPredicates.userId, username: inPredicates.username, returnCte: true}))
@@ -390,7 +405,8 @@ exports.getUsers = async function(username, usernameMatch, status, projection, u
     let rows = await _this.queryUsers( projection, {
       username,
       usernameMatch,
-      status
+      status,
+      excludeTaskUsers: true
     }, userObject)
     return (rows)
   }
@@ -869,14 +885,14 @@ exports.getVolunteerCapabilities = async function (personId) {
 // DISTINCT guards the out-of-scope person-with-multiple-volunteer-rows case.
 // name is the generated "Last, First" fullName — the tabular display
 // convention (Volunteer column, picker list), matching Member columns.
-// firstName/lastName ride along so the client can compose the informal
-// "First Last" where the name sits inside a sentence (confirm dialog,
-// Confirmed banner, toasts).
+// displayName ("First Last Suffix") is the informal form for names inside a
+// sentence (confirm dialog, Confirmed banner, toasts); firstName/lastName
+// ride along for older clients.
 exports.getVolunteers = async function (personIds) {
   if (!personIds?.length) return []
   const [rows] = await dbUtils.pool.query(
     `SELECT DISTINCT CAST(av.personId AS CHAR) AS personId,
-       p.fullName AS name, p.firstName, p.lastName
+       p.fullName AS name, p.displayName, p.firstName, p.lastName
      FROM active_volunteer av
      JOIN person p ON av.personId = p.id
      WHERE av.personId IN (?)
@@ -888,6 +904,6 @@ exports.getVolunteers = async function (personIds) {
       exports.getVolunteerVillages(row.personId),
       exports.getVolunteerCapabilities(row.personId),
     ])
-    return { personId: row.personId, name: row.name, firstName: row.firstName, lastName: row.lastName, villages, capabilities }
+    return { personId: row.personId, name: row.name, displayName: row.displayName, firstName: row.firstName, lastName: row.lastName, villages, capabilities }
   }))
 }

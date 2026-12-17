@@ -96,6 +96,26 @@ export const users = {
     userId: 13, name: 'Joe Swanson', username: 'joe.swanson@residents.test',
     grants: [], privileges: [],
   },
+  // The vg-sync service account: role 8 (Sync Service) at federation scope and
+  // nothing else, as granted in production. Proves the role's bundle is enough
+  // for the sync and no more.
+  sync: {
+    userId: 14, name: 'Sync Service Account', username: 'service-account-sync@sync.test',
+    grants: [{ villageId: null, roleId: 8 }], privileges: [],
+  },
+  // The vg-sync Mailchimp service account: role 9 (Mailchimp Sync) at
+  // federation scope and nothing else. Read-only: persons and donors.
+  mailchimp: {
+    userId: 15, name: 'Mailchimp Sync Account', username: 'service-account-mailchimp@sync.test',
+    grants: [{ villageId: null, roleId: 9 }], privileges: [],
+  },
+  // The vg-sync JotForm service account: role 10 (JotForm Sync) at federation
+  // scope and nothing else. Reads persons (inactive members and volunteers
+  // included) and writes Friendly Calls & Visits reports.
+  jotform: {
+    userId: 16, name: 'JotForm Sync Account', username: 'service-account-jotform@sync.test',
+    grants: [{ villageId: null, roleId: 10 }], privileges: [],
+  },
 }
 
 // person rows. Each village has a member-person and a volunteer-person, with
@@ -103,19 +123,22 @@ export const users = {
 // `address` (street + unit) and `fullName` ("lastName, firstName") are generated
 // columns, so we seed street/firstName/lastName and precompute `fullName` here in
 // the DB's format so tests can assert against API responses.
-function person (id, villageId, firstName, lastName, street, city, zip) {
+function person (id, villageId, firstName, lastName, street, city, zip, birthDate) {
   return {
     id, villageId, firstName, lastName,
     fullName: `${lastName}, ${firstName}`,
     street, city, state: 'RI', zip,
     email: `${firstName.toLowerCase().replace(/[^a-z]/g, '')}.${lastName.toLowerCase().replace(/[^a-z]/g, '')}@residents.test`,
     phone: '401-555-0101', cell: '401-555-0202',
+    // Every fixture person has one so the person:read_birth_date gate is
+    // observable (present vs absent) on any row a test picks.
+    birthDate,
   }
 }
 
 // The auto-complete task's actor row (migration 0024). NOT a persona: it holds
 // no grants, gets no token, and status 'unavailable' makes the auth gate refuse
-// it. Its userId is deliberately outside the 1-13 persona range — in production
+// it. Its userId is deliberately outside the 1-16 persona range — in production
 // the row lands at whatever auto-increment the install is at, and nothing may
 // depend on a particular value; the event finds it by taskName.
 export const taskUsers = {
@@ -126,13 +149,13 @@ export const taskUsers = {
 
 export const persons = {
   // Quahog: Family Guy (31 Spooner Street is the Griffins' address)
-  quahogMember: person(1, villages.quahog.id, 'Peter', 'Griffin', '31 Spooner St', 'Quahog', '02860'),
-  quahogVolunteer: person(2, villages.quahog.id, 'Joe', 'Swanson', '33 Spooner St', 'Quahog', '02860'),
+  quahogMember: person(1, villages.quahog.id, 'Peter', 'Griffin', '31 Spooner St', 'Quahog', '02860', '1956-03-15'),
+  quahogVolunteer: person(2, villages.quahog.id, 'Joe', 'Swanson', '33 Spooner St', 'Quahog', '02860', '1960-07-04'),
   // Innsmouth / Miskatonic: low-key fake residents (the village names are the only nod)
-  innsmouthMember: person(3, villages.innsmouth.id, 'Edith', 'Sargent', '7 Water St', 'Innsmouth', '02882'),
-  innsmouthVolunteer: person(4, villages.innsmouth.id, 'Caleb', 'Easton', '12 Harbor Rd', 'Innsmouth', '02882'),
-  miskatonicMember: person(5, villages.miskatonic.id, 'Eleanor', 'Vance', '9 College St', 'Arkham', '02893'),
-  miskatonicVolunteer: person(6, villages.miskatonic.id, 'Walter', 'Brattle', '10 Library Way', 'Arkham', '02893'),
+  innsmouthMember: person(3, villages.innsmouth.id, 'Edith', 'Sargent', '7 Water St', 'Innsmouth', '02882', '1948-11-02'),
+  innsmouthVolunteer: person(4, villages.innsmouth.id, 'Caleb', 'Easton', '12 Harbor Rd', 'Innsmouth', '02882', '1975-01-20'),
+  miskatonicMember: person(5, villages.miskatonic.id, 'Eleanor', 'Vance', '9 College St', 'Arkham', '02893', '1952-09-09'),
+  miskatonicVolunteer: person(6, villages.miskatonic.id, 'Walter', 'Brattle', '10 Library Way', 'Arkham', '02893', '1968-05-30'),
   // VSS household: a SECOND person row sharing quahogVolunteer's email
   // (person() derives it from the name, so the duplicate is automatic — there is
   // an INDEX on person.email, not a unique constraint). sqlResolvedPersonIds
@@ -140,27 +163,34 @@ export const persons = {
   // resolves to BOTH active volunteers and exercises the #68 multi-volunteer
   // household outcomes (selectionRequired / alreadyOwnAccount / account-wide
   // release). Different village on purpose: VSS is village-independent.
-  vssHouseholdSibling: person(7, villages.innsmouth.id, 'Joe', 'Swanson', '5 Marsh St', 'Innsmouth', '02882'),
+  vssHouseholdSibling: person(7, villages.innsmouth.id, 'Joe', 'Swanson', '5 Marsh St', 'Innsmouth', '02882', '1962-12-12'),
+  // A former member: status Dropped, so only a caller holding member:read_inactive
+  // sees it as a member (the JotForm sync must match names against these).
+  quahogDroppedMember: person(8, villages.quahog.id, 'Jane', 'Doe', '35 Spooner St', 'Quahog', '02860', '1950-04-04'),
+  // A former volunteer: status Dropped (a resolution may still name this person).
+  quahogDroppedVolunteer: person(9, villages.quahog.id, 'Mary', 'Roe', '37 Spooner St', 'Quahog', '02860', '1955-06-06'),
 }
 
-// status 'Active' / active 1 so the active_member / active_volunteer views
+// status 'Active' so the active_member / active_volunteer views
 // (which the services select from) include the canonical rows.
 export const members = {
   quahog: { id: 1, personId: persons.quahogMember.id, memberNumber: 'Q-1001', status: 'Active' },
   innsmouth: { id: 2, personId: persons.innsmouthMember.id, memberNumber: 'I-2001', status: 'Active' },
   miskatonic: { id: 3, personId: persons.miskatonicMember.id, memberNumber: 'M-3001', status: 'Active' },
+  quahogDropped: { id: 4, personId: persons.quahogDroppedMember.id, memberNumber: 'Q-1002', status: 'Dropped' },
 }
 
 export const volunteers = {
-  quahog: { id: 1, personId: persons.quahogVolunteer.id, active: 1 },
-  innsmouth: { id: 2, personId: persons.innsmouthVolunteer.id, active: 1 },
-  miskatonic: { id: 3, personId: persons.miskatonicVolunteer.id, active: 1 },
-  vssSibling: { id: 4, personId: persons.vssHouseholdSibling.id, active: 1 },
+  quahog: { id: 1, personId: persons.quahogVolunteer.id, status: 'Active' },
+  innsmouth: { id: 2, personId: persons.innsmouthVolunteer.id, status: 'Active' },
+  miskatonic: { id: 3, personId: persons.miskatonicVolunteer.id, status: 'Active' },
+  vssSibling: { id: 4, personId: persons.vssHouseholdSibling.id, status: 'Active' },
+  quahogDropped: { id: 5, personId: persons.quahogDroppedVolunteer.id, status: 'Dropped' },
 }
 
 // capabilityId values come from the scaffold's static catalog
 // (sql/current/20-vg-static.sql): 1 Errands, 2 Friends, 3 Home Help, 4 Tech
-// Support, 5 Rides, 11 Steering Committee.
+// Support, 5 Rides (11 Steering Committee was removed by migration 0028).
 //
 // VolunteerRequestService maps capability -> serviceName PREFIX ('Rides' ->
 // 'Ride:', 'Errands' -> 'Errand:'), so scope=open only surfaces requests whose
@@ -210,10 +240,11 @@ export const serviceRequests = {
     transportationType: 'One Way',
     serviceDate: '2026-06-02', finishTime: '09:00:00',
   },
-  srM3: {
+  srM3: { // member-cancelled round-trip RIDE: doubles like a completed one
     id: 6, villageId: villages.quahog.id, requestNumber: 104,
     memberPersonId: persons.quahogMember.id, volunteerPersonId: null,
     status: 'Member cancelled', serviceName: 'Ride: Medical Appnt', destination: 'Clinic',
+    transportationType: 'Round Trip',
     serviceDate: '2026-06-03', finishTime: null,
   },
   srM4: {
@@ -245,13 +276,20 @@ export const serviceRequests = {
     serviceDate: '2025-01-15', finishTime: '11:00:00',
   },
   srM8: { // completed round-trip ERRAND: live data has these (404 rows) and
-    // the legacy legs rule (rides only) must NOT count it — load-bearing for
-    // the completedRoundTrips ride condition.
+    // the legs rule (rides only) must NOT count it — load-bearing for the
+    // roundTrips ride condition.
     id: 11, villageId: villages.quahog.id, requestNumber: 109,
     memberPersonId: persons.quahogMember.id, volunteerPersonId: persons.quahogVolunteer.id,
     status: 'Completed', serviceName: 'Errand: Shopping', destination: 'Market',
     transportationType: 'Round Trip',
     serviceDate: '2026-06-07', finishTime: '12:00:00',
+  },
+  srM9: { // unmatched round-trip RIDE: doubles like a completed one
+    id: 12, villageId: villages.quahog.id, requestNumber: 110,
+    memberPersonId: persons.quahogMember.id, volunteerPersonId: null,
+    status: 'Unmatched', serviceName: 'Ride: Medical Appnt', destination: 'Clinic',
+    transportationType: 'Round Trip',
+    serviceDate: '2026-06-08', finishTime: null,
   },
 }
 
@@ -286,7 +324,7 @@ export const fcvSubmissions = {
 // only defines a `:read` scope). Narrow variants below intentionally omit scopes
 // to exercise per-resource scope enforcement.
 export const scopes = {
-  full: 'vg:service-request vg:village vg:person vg:member vg:volunteer vg:friends:read vg:user vg:op vg:read',
+  full: 'vg:service-request vg:village vg:person vg:member vg:volunteer vg:donor vg:sync vg:friends:read vg:friends:sync vg:friends:import vg:user vg:op vg:read',
   readOnly: 'vg:service-request:read vg:village:read vg:person:read',
   noServiceRequest: 'vg:village:read vg:person:read',
 }

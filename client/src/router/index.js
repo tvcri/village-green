@@ -60,7 +60,7 @@ const routes = [
     path: '/villages/:villageId/metrics',
     name: 'metrics',
     component: () => import('../features/VillageMetrics/components/VillageMetrics.vue'),
-    meta: { requiresPermission: 'sr:read', villageScoped: true },
+    meta: { requiresAnyPermission: ['sr:read', 'friend:read'], villageScoped: true },
   },
   {
     path: '/volunteer',
@@ -111,9 +111,32 @@ const routes = [
     meta: { requiresPermission: 'app:admin' },
   },
   {
+    path: '/admin/trainings',
+    name: 'admin-trainings',
+    component: () => import('../features/Admin/components/TrainingsAdmin.vue'),
+    meta: { requiresPermission: 'training:admin' },
+  },
+  {
+    path: '/admin/drop-reasons',
+    name: 'admin-drop-reasons',
+    component: () => import('../features/Admin/components/DropReasonsAdmin.vue'),
+    meta: { requiresPermission: 'drop_reason:admin' },
+  },
+  {
+    path: '/admin/positions',
+    name: 'admin-positions',
+    component: () => import('../features/Admin/components/PositionsAdmin.vue'),
+    meta: { requiresPermission: 'position:admin' },
+  },
+  {
     path: '/meta',
     name: 'meta',
     component: () => import('../features/MetaVillage/components/MetaVillage.vue'),
+  },
+  {
+    path: '/meta/metrics',
+    name: 'meta-metrics',
+    component: () => import('../features/MetaMetrics/components/MetaMetrics.vue'),
   },
   {
     path: '/meta/service-requests',
@@ -131,6 +154,30 @@ const routes = [
     name: 'meta-service-request-edit',
     component: () => import('../features/ServiceRequestList/components/ServiceRequestCreateEdit.vue'),
     meta: { requiresPermission: 'sr:write' },
+  },
+  {
+    path: '/meta/trainings',
+    name: 'meta-trainings',
+    component: () => import('../features/Trainings/components/TrainingList.vue'),
+    meta: { requiresPermission: 'volunteer:read' },
+  },
+  {
+    path: '/meta/trainings/:trainingId',
+    name: 'meta-training-detail',
+    component: () => import('../features/Trainings/components/TrainingDetail.vue'),
+    meta: { requiresPermission: 'volunteer:read' },
+  },
+  {
+    path: '/meta/positions',
+    name: 'meta-positions',
+    component: () => import('../features/Positions/components/PositionList.vue'),
+    meta: { requiresPermission: 'volunteer:read' },
+  },
+  {
+    path: '/meta/positions/:positionId',
+    name: 'meta-position-detail',
+    component: () => import('../features/Positions/components/PositionDetail.vue'),
+    meta: { requiresPermission: 'volunteer:read' },
   },
   {
     path: '/meta/persons',
@@ -175,13 +222,25 @@ const routes = [
   {
     path: '/meta/friends',
     name: 'meta-friends',
-    component: () => import('../features/FriendList/components/FriendList.vue'),
+    component: () => import('../features/FriendList/components/MetaFriendList.vue'),
   },
   {
     path: '/meta/mailing-labels',
     name: 'meta-mailing-labels',
     component: () => import('../features/MailingLabels/components/MailingLabels.vue'),
     meta: { requiresPermission: 'person:read' },
+  },
+  {
+    path: '/meta/sync-holds',
+    name: 'meta-sync-holds',
+    component: () => import('../features/SyncHolds/components/SyncHolds.vue'),
+    meta: { requiresPermission: 'sync:read' },
+  },
+  {
+    path: '/meta/jotform-sync',
+    name: 'meta-fcv-holds',
+    component: () => import('../features/FcvHolds/components/FcvHolds.vue'),
+    meta: { requiresPermission: 'fcv_hold:read' },
   },
   {
     path: '/:pathMatch(.*)*',

@@ -1,18 +1,13 @@
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-
-// joinDate is a civil date string — validate the calendar parts directly
-// rather than via Date.parse, which accepts '2026-02-31' by rolling over.
-function isRealCivilDate (s) {
-  if (!DATE_RE.test(s)) return false
-  const [y, m, d] = s.split('-').map(Number)
-  if (m < 1 || m > 12) return false
-  const date = new Date(y, m - 1, d)
-  return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d
-}
+import { isRealCivilDate } from '../../../shared/lib/civilDate.js'
 
 // memberLevel and joinDate are required by the API (MemberPut). Validate them
 // here so the form never sends a body the server will reject.
-export function validateMemberForm (form, errors) {
+//
+// `loaded` is the stored { status, dropReasonId } of an existing member ({} for
+// a new grant). Mirrors the API: a drop reason is required when the status is
+// being changed to Dropped, or when the user changed the reason. A loaded
+// Dropped member with no reason stays saveable if neither changed.
+export function validateMemberForm (form, errors, loaded = {}) {
   Object.keys(errors).forEach(k => delete errors[k])
 
   if (!form.memberLevel) errors.memberLevel = 'Member level is required'
@@ -23,5 +18,27 @@ export function validateMemberForm (form, errors) {
   if (form.memberLevel === 'Secondary' && !form.primaryPersonId)
     errors.primaryPersonId = 'A Secondary member needs a primary person'
 
+  if (form.status === 'Dropped' && !form.dropReasonId && dropReasonSent(form, loaded))
+    errors.dropReasonId = 'A drop reason is required'
+
   return Object.keys(errors).length === 0
+}
+
+// True when the save would carry a drop reason the API validates: the status
+// is moving to Dropped, or the reason differs from the stored one.
+export function dropReasonSent (form, loaded = {}) {
+  if (form.status !== 'Dropped') return false
+  return form.status !== loaded.status || (form.dropReasonId ?? null) !== (loaded.dropReasonId ?? null)
+}
+
+// Select options for the drop-reason catalog: active reasons, plus the
+// member's current reason even when retired (suffixed), so an unchanged save
+// stays possible. Order is the API's (by name).
+export function dropReasonOptions (reasons, currentId, idKey = 'memberDropReasonId') {
+  return (reasons ?? [])
+    .filter(r => !r.retired || r[idKey] === currentId)
+    .map(r => ({
+      label: r.retired ? `${r.name} (retired)` : r.name,
+      value: r[idKey],
+    }))
 }

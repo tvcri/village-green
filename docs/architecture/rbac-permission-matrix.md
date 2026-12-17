@@ -10,21 +10,60 @@ check that caught the missing `village:read`.
 
 ## 1. Seeded roles (migration 0013, as of commit a962138b)
 
+> **Updated by migration 0025:** `person:read_confidential` was renamed to
+> `member:read_sc_note` (the column it gates, `member.confidentialNotes`, was
+> renamed to `member.scNotes` in the same migration). Holders are unchanged —
+> Staff and Service Coordinator both keep it. The table below reflects the
+> post-0025 names.
+
+> **Updated by migration 0033:** role 8, **Sync Service** (federation), the
+> vg-sync service account's role. It holds exactly `person:read`,
+> `person:write`, `member:read`, `volunteer:read`, `donor:read`,
+> `donor:write`, `sync:read` and `sync:write`. `sync:*` gate the `/sync`
+> endpoints and are held by no other role (Admin through `*`). It has no
+> client routes. The table below predates the donor (0032) and sync keys.
+
+> **Updated by migration 0036:** role 9, **Mailchimp Sync** (federation), the
+> vg-sync Mailchimp service account's role. Read-only: it holds exactly
+> `person:read`, `member:read`, `volunteer:read` and `donor:read` (the member
+> and volunteer reads because a person is hidden from a caller who can read
+> none of their associations). It lacks the `_inactive` reads and every write.
+> It has no client routes.
+
+> **Updated by migration 0037:** role 10, **JotForm Sync** (federation), the
+> vg-sync JotForm service account's role. It holds exactly `person:read`,
+> `member:read`, `member:read_inactive`, `volunteer:read`,
+> `volunteer:read_inactive`, `village:read`, `fcv_hold:read` and
+> `fcv_hold:write` (the inactive reads because Friendly Calls & Visits reports
+> name former members and volunteers). It has no client routes. Two new keys,
+> `fcv_hold:read` and `fcv_hold:resolve`, gate staff-facing holds endpoints.
+> No seeded staff role holds them: only Admin (through `*`) can open the LGL
+> sync page today, so there is no existing grant to mirror.
+
+> **Updated by migration 0041:** role 11, **FC&V Coordinator** (village). It
+> holds the Local Service Coordinator's permissions plus `friend:read_note`,
+> a new key that gates the notes on Friendly Calls & Visits reports. Village
+> Lead, Staff and Service Coordinator hold the key too (Admin through `*`).
+> It is checked per report: a caller sees a report's notes when they hold the
+> key in any village the report involves. `GET /friends` leaves `notes` out
+> otherwise.
+
 | permission | LSC (v) | Steering Cmte (v) | Village Lead (v) | Admin (f) | Staff (f) | Board (f) | Svc Coord (f) |
 |---|---|---|---|---|---|---|---|
 | person:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | person:write | — | — | — | * | ✓ | — | — |
-| person:read_confidential | — | — | — | * | ✓ | — | ✓ |
 | member:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | member:write | — | — | — | * | ✓ | — | — |
 | member:read_financial | — | — | ✓ | * | ✓ | — | — |
 | member:read_inactive | — | — | — | * | ✓ | — | — |
+| member:read_sc_note | — | — | — | * | ✓ | — | ✓ |
 | volunteer:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | volunteer:write | — | — | — | * | ✓ | — | — |
 | volunteer:read_inactive | — | — | — | * | ✓ | — | — |
 | sr:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | sr:write | — | — | — | * | ✓ | — | ✓ |
 | friend:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
+| friend:read_note | — | — | ✓ | * | ✓ | — | ✓ |
 | friend:write | — | — | — | * | ✓ | — | — |
 | village:read | ✓ | ✓ | ✓ | * | ✓ | ✓ | ✓ |
 | village:write | — | — | — | * | ✓ | — | — |

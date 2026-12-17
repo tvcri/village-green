@@ -44,8 +44,9 @@ test('persons: no generated-column keys, unique (village,name), themed big villa
     // addresses live in the town of Glocester
     assert.ok(p.town, 'town must be populated')
     if (p.city === 'Chepachet') assert.equal(p.town, 'Glocester')
-    // quirky figure names that don't survive the first/last split live in nickname
-    if (nameById[p.id] !== `${p.firstName} ${p.lastName}`.trim()) assert.equal(p.nickname, nameById[p.id])
+    // quirky figure names that don't survive the first/last/suffix split live
+    // in nickname; the comparison composes like the stored displayName column
+    if (nameById[p.id] !== [p.firstName, p.lastName, p.suffix].filter(Boolean).join(' ')) assert.equal(p.nickname, nameById[p.id])
   }
   // a figure never appears in two villages: unique (villageId, original name)
   const keys = person.map(p => `${p.villageId}::${nameById[p.id].toLowerCase()}`)
@@ -88,16 +89,25 @@ test('membership: status/active invariants and <=10% member/volunteer overlap', 
   for (const row of m.member) {
     assert.ok(personIds.has(row.personId))
     assert.equal(typeof row.status, 'string')
-    if (row.status !== 'Active') assert.ok(row.dropReason, 'inactive members need a dropReason')
+    assert.ok(['Active', 'Pending', 'Dropped'].includes(row.status), `member status ${row.status}`)
+    // a reason (catalog id or legacy text) only on Dropped, as the CHECK requires
+    if (row.status !== 'Dropped') assert.ok(row.dropReasonId === null && row.dropReason === null, 'only a Dropped member carries a reason')
+    else assert.ok(row.dropReasonId !== null || row.dropReason, 'a Dropped member carries a reason')
+    if (row.dropReasonId !== null) assert.ok(m.member_drop_reason.some(r => r.id === row.dropReasonId))
   }
   assert.ok(m.member.some(r => r.status === 'Active'))
   assert.ok(m.member.some(r => r.status !== 'Active'))
 
   for (const row of m.volunteer) {
     assert.ok(personIds.has(row.personId))
-    assert.ok(row.active === 0 || row.active === 1)
+    assert.ok(['Active', 'Pending', 'Dropped'].includes(row.status))
+    if (row.dropReasonId !== null) {
+      assert.equal(row.status, 'Dropped', 'a drop reason only on a Dropped volunteer')
+      assert.ok(m.volunteer_drop_reason.some(r => r.id === row.dropReasonId))
+    }
   }
-  assert.ok(m.volunteer.some(r => r.active === 1) && m.volunteer.some(r => r.active === 0))
+  assert.ok(m.volunteer.some(r => r.status === 'Active') && m.volunteer.some(r => r.status !== 'Active'))
+  assert.ok(m.volunteer.some(r => r.status === 'Pending') && m.volunteer.some(r => r.status === 'Dropped'))
 
   // overlap: persons who are BOTH member and volunteer <= 10% of volunteers
   // (members receive services; volunteers provide them — mostly distinct populations)
@@ -109,7 +119,7 @@ test('membership: status/active invariants and <=10% member/volunteer overlap', 
   const inactiveMembers = m.member.filter(r => r.status !== 'Active')
   const inactiveShare = inactiveMembers.length / m.member.length
   assert.ok(inactiveShare > 0.02 && inactiveShare < 0.08, `inactive member share ${inactiveShare.toFixed(2)} not ~0.05`)
-  const inactiveVolShare = m.volunteer.filter(r => r.active === 0).length / m.volunteer.length
+  const inactiveVolShare = m.volunteer.filter(r => r.status !== 'Active').length / m.volunteer.length
   assert.ok(inactiveVolShare > 0.02 && inactiveVolShare < 0.08, `inactive volunteer share ${inactiveVolShare.toFixed(2)} not ~0.05`)
 
   // dataset-wide mix is now volunteer-heavy overall (most villages default to
@@ -119,9 +129,9 @@ test('membership: status/active invariants and <=10% member/volunteer overlap', 
   // ~66% of members carry a standing service note (echoed into request instructions)
   const noteShare = m.member.filter(r => r.serviceNotes).length / m.member.length
   assert.ok(noteShare > 0.55 && noteShare < 0.78, `serviceNotes share ${noteShare.toFixed(2)} not ~0.66`)
-  // ~40% carry a staff-only confidential note
-  const confShare = m.member.filter(r => r.confidentialNotes).length / m.member.length
-  assert.ok(confShare > 0.28 && confShare < 0.52, `confidentialNotes share ${confShare.toFixed(2)} not ~0.4`)
+  // ~40% carry a staff-only service-coordinator note
+  const confShare = m.member.filter(r => r.scNotes).length / m.member.length
+  assert.ok(confShare > 0.28 && confShare < 0.52, `scNotes share ${confShare.toFixed(2)} not ~0.4`)
   // every member has MONTHLY dues, $0–50 with $40/mo the common tier, and
   // some cents-y yearly÷12 importer-style values
   assert.ok(m.member.every(r => typeof r.householdDues === 'number' && r.householdDues >= 0 && r.householdDues <= 50))
@@ -196,8 +206,8 @@ test('requests are attributed to the federation creator pool; every user carries
     assert.ok(creatorIds.has(sr.createdUserId),
       `request ${sr.id} creator ${sr.createdUserId} is not Staff/Service Coordinator`)
   }
-  // every user carries a display-name claim for creator attribution
-  for (const u of ds.user_data) {
+  // every human user carries a display-name claim for creator attribution
+  for (const u of ds.user_data.filter(u => !u.taskName)) {
     const claims = JSON.parse(u.lastClaims)
     assert.ok(claims.name, `user ${u.username} needs a name claim`)
   }
@@ -379,7 +389,8 @@ test('privacy: one published rule, acknowledged by every user (incl. the loader 
   assert.ok(rule.content.length > 100 && rule.modifiedAt > rule.publishedAt)
   // every user has acked the current rule — the API's ack gate 403s anyone who hasn't
   const ackedUsers = new Set(ds.privacy_acknowledgement.map(a => a.userId))
-  assert.equal(ackedUsers.size, ds.user_data.length)
+  // task accounts (user_data.taskName) never sign in and carry no ack
+  assert.equal(ackedUsers.size, ds.user_data.filter(u => !u.taskName).length)
   for (const a of ds.privacy_acknowledgement) {
     assert.equal(a.rulesId, rule.id)
     assert.ok(userIds.has(a.userId))
@@ -395,10 +406,10 @@ test('privacy: one published rule, acknowledged by every user (incl. the loader 
 test('vss: ~25% of active volunteers get accounts; modifiedUserId is the VSS marker', () => {
   const ds = buildDataset(fullContentWithDest(), 20260630)
   const vssUsers = ds.user_data.filter(u => u.username.endsWith('@residents.test'))
-  const activeVols = ds.volunteer.filter(v => v.active === 1).length
+  const activeVols = ds.volunteer.filter(v => v.status === 'Active').length
   assert.ok(Math.abs(vssUsers.length - activeVols * 0.25) <= activeVols * 0.08)
   // acks cover VSS users too (privacy built after them)
-  assert.equal(ds.privacy_acknowledgement.length, ds.user_data.length)
+  assert.equal(ds.privacy_acknowledgement.length, ds.user_data.filter(u => !u.taskName).length)
   const vssIds = new Set(vssUsers.map(u => u.userId))
   const marked = ds.service_request.filter(sr => sr.modifiedUserId !== null)
   assert.ok(marked.length > 0, 'some requests carry the VSS marker')
@@ -457,24 +468,69 @@ test('all 10 villages have >=1 member and >=1 volunteer; big villages honor thei
   assert.ok(quahog.v >= 40 && quahog.m > quahog.v, `Quahog ${quahog.m}m/${quahog.v}v not member-heavy`)
 })
 
-test('communities: catalog matches migration 0010; ~10-15% tagged; big-village coverage', () => {
+test('circles: catalog matches the 0027 static seed; ~10-15% tagged; big-village coverage', () => {
   const ds = buildDataset(fullContentWithDest(), 20260630)
-  assert.deepEqual(ds.community, [{ id: 1, name: 'Pride' }, { id: 2, name: 'Veteran' }])
-  const share = ds.person_community.length / ds.person.length
+  assert.deepEqual(ds.circle, [
+    { id: 1, name: 'Circle of Pride' }, { id: 2, name: "Veteran's Circle" },
+    { id: 3, name: 'DownCity' }, { id: 4, name: 'OakHill' },
+  ])
+  const share = ds.person_circle.length / ds.person.length
   assert.ok(share > 0.08 && share < 0.2, `tag share ${share.toFixed(2)}`)
-  const keys = ds.person_community.map(pc => `${pc.personId}:${pc.communityId}`)
-  assert.equal(keys.length, new Set(keys).size, 'unique (person, community)')
-  // each community has >=1 active member and >=1 active volunteer in each big village (1=Arkham, 2=Quahog)
+  const keys = ds.person_circle.map(pc => `${pc.personId}:${pc.circleId}`)
+  assert.equal(keys.length, new Set(keys).size, 'unique (person, circle)')
   const activeMemberIds = new Set(ds.member.filter(m => m.status === 'Active').map(m => m.personId))
-  const activeVolIds = new Set(ds.volunteer.filter(v => v.active === 1).map(v => v.personId))
+  const activeVolIds = new Set(ds.volunteer.filter(v => v.status === 'Active').map(v => v.personId))
   const personVillage = Object.fromEntries(ds.person.map(p => [p.id, p.villageId]))
+  // each big village (1=Arkham, 2=Quahog) shows an active member in both
+  // circles, and an active volunteer in the Veteran's Circle
   for (const vid of [1, 2]) {
     for (const cid of [1, 2]) {
-      const inVillage = ds.person_community.filter(pc => pc.communityId === cid && personVillage[pc.personId] === vid)
-      assert.ok(inVillage.some(pc => activeMemberIds.has(pc.personId)), `community ${cid} member in village ${vid}`)
-      assert.ok(inVillage.some(pc => activeVolIds.has(pc.personId)), `community ${cid} volunteer in village ${vid}`)
+      const inVillage = ds.person_circle.filter(pc => pc.circleId === cid && personVillage[pc.personId] === vid)
+      assert.ok(inVillage.some(pc => activeMemberIds.has(pc.personId)), `circle ${cid} member in village ${vid}`)
     }
+    const vets = ds.person_circle.filter(pc => pc.circleId === 2 && personVillage[pc.personId] === vid)
+    assert.ok(vets.some(pc => activeVolIds.has(pc.personId)), `Veteran's Circle volunteer in village ${vid}`)
   }
+})
+
+test('circles: Circle of Pride is member-only, as 0027 left production', () => {
+  const ds = buildDataset(fullContentWithDest(), 20260630)
+  const memberIds = new Set(ds.member.map(m => m.personId))
+  const pride = ds.person_circle.filter(pc => pc.circleId === 1)
+  assert.ok(pride.length > 0)
+  assert.ok(pride.every(pc => memberIds.has(pc.personId)), 'a Circle of Pride tag on a non-member')
+})
+
+test('circles: members of the Circle of Pride can prefer a volunteer from it', () => {
+  const ds = buildDataset(fullContentWithDest(), 20260630)
+  const memberByPerson = Object.fromEntries(ds.member.map(m => [m.personId, m.id]))
+  const prideMemberIds = new Set(ds.person_circle.filter(pc => pc.circleId === 1).map(pc => memberByPerson[pc.personId]))
+  assert.ok(ds.member_circle_preference.length > 0)
+  for (const mcp of ds.member_circle_preference) {
+    assert.equal(mcp.circleId, 1)
+    assert.ok(prideMemberIds.has(mcp.memberId), `preference for member ${mcp.memberId} outside the circle`)
+  }
+})
+
+test('persons: isVeteran is set exactly for the Veteran\'s Circle', () => {
+  const ds = buildDataset(fullContentWithDest(), 20260630)
+  const vets = new Set(ds.person_circle.filter(pc => pc.circleId === 2).map(pc => pc.personId))
+  for (const p of ds.person) assert.equal(p.isVeteran ?? null, vets.has(p.id) ? 1 : null, `person ${p.id}`)
+})
+
+test('persons: a Jr./Sr./II/IV suffix lives in suffix, not lastName, as 0027 migrated it', () => {
+  const ds = buildDataset(fullContentWithDest(), 20260630)
+  const suffixed = ds.person.filter(p => p.suffix)
+  assert.ok(suffixed.length > 0)
+  for (const p of ds.person) assert.ok(!/ (jr|sr|ii|iii|iv)\.?$/i.test(p.lastName), `suffix left in lastName: ${p.lastName}`)
+  for (const p of suffixed) assert.match(p.suffix, /^(Jr\.|Sr\.|II|III|IV)$/)
+})
+
+test('persons: preferredContactMethodId references the static contact_method ids', () => {
+  const ds = buildDataset(fullContentWithDest(), 20260630)
+  const set = ds.person.filter(p => p.preferredContactMethodId != null)
+  assert.ok(set.length > ds.person.length * 0.5)
+  assert.ok(set.every(p => [1, 2, 3, 4].includes(p.preferredContactMethodId)))
 })
 
 test('plants: every scenario exists and is recorded', () => {
@@ -486,8 +542,8 @@ test('plants: every scenario exists and is recorded', () => {
   // guarantees hold even where probabilities could round to zero
   assert.ok(ds.member.some(m => m.primaryPersonId !== null), 'dual household')
   assert.ok(ds.member.some(m => m.status !== 'Active'), 'inactive member')
-  assert.ok(ds.volunteer.some(v => v.active === 0), 'inactive volunteer')
-  assert.ok(ds.member.some(m => m.confidentialNotes), 'confidential notes')
+  assert.ok(ds.volunteer.some(v => v.status !== 'Active'), 'inactive volunteer')
+  assert.ok(ds.member.some(m => m.scNotes), 'service coordinator notes')
   assert.ok(ds.service_request.some(sr => sr.serviceName.startsWith('Ride:') && sr.timesFlexible === 1), 'flexible ride')
   assert.ok(ds.service_request.some(sr => sr.destination === 'Home'), 'out->home ride')
   assert.equal(p.ackModalUsername, 'ezra.stiles@newcomer.test')
@@ -503,5 +559,25 @@ test('plants: every scenario exists and is recorded', () => {
 test('plants: guarantees survive a tiny config', () => {
   const ds = buildDataset(fullContentWithDest(), 20260630, { villages: 'Cabinet', members: 3, volunteers: 3 })
   assert.ok(ds.member.some(m => m.status !== 'Active'), 'forced inactive member')
-  assert.ok(ds.volunteer.some(v => v.active === 0), 'forced inactive volunteer')
+  assert.ok(ds.volunteer.some(v => v.status !== 'Active'), 'forced inactive volunteer')
+})
+
+test('every service_request with a destination has a matching service_request_destination row', () => {
+  const ds = buildDataset(fullContentWithDest(), 1, {})
+  const rows = ds.service_request_destination
+  assert.ok(Array.isArray(rows) && rows.length > 0, 'dataset carries service_request_destination rows')
+  const bySr = new Map()
+  for (const r of rows) bySr.set(r.serviceRequestId, [...(bySr.get(r.serviceRequestId) || []), r])
+  const flat = ['destination', 'address', 'city', 'state', 'zip', 'phone']
+  let withDest = 0
+  for (const sr of ds.service_request) {
+    const has = flat.some(k => sr[k] != null && sr[k] !== '')
+    const got = bySr.get(sr.id) || []
+    if (!has) { assert.equal(got.length, 0, `SR ${sr.id} has no destination, so no row`); continue }
+    withDest += 1
+    assert.equal(got.length, 1, `SR ${sr.id} has exactly one destination row`)
+    for (const k of flat) assert.equal(got[0][k], sr[k], `SR ${sr.id} ${k} matches the final flat value`)
+  }
+  assert.ok(withDest > 0)
+  assert.equal(new Set(rows.map(r => r.id)).size, rows.length, 'destination ids are unique')
 })

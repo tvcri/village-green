@@ -28,7 +28,11 @@ const metaDisplayCounts = computed(() =>
   metaVillageCounts.value ? toDisplayCounts(metaVillageCounts.value) : null
 )
 
-// Meta Village is visible to users holding any federation-scoped role grant.
+// Members + Volunteers is more than the total whenever someone is both.
+const totalText = (total) =>
+  `${total} total participants. Someone who is both a member and a volunteer is counted once here.`
+
+// The Hub card is visible to users holding any federation-scoped role grant.
 const showMetaVillage = computed(() => hasFederationAccess.value)
 
 // The VSS card uses the same volunteer-identity gate as the header menu item —
@@ -82,8 +86,13 @@ const navigateToVillage = (villageId) => {
         @click="router.push({ name: 'meta' })"
       >
         <div class="name-band">
-          <span class="village-name">Meta Village</span>
-          <span class="name-band-total">
+          <span class="village-name">Hub</span>
+          <span
+            class="name-band-total"
+            role="img"
+            :aria-label="totalText(metaDisplayCounts.total)"
+            v-tooltip.top="totalText(metaDisplayCounts.total)"
+          >
             <i class="pi pi-users" />{{ metaDisplayCounts.total }}
           </span>
         </div>
@@ -117,7 +126,13 @@ const navigateToVillage = (villageId) => {
       >
         <div class="name-band">
           <span class="village-name">{{ village.name }}</span>
-          <span v-if="village.personCounts" class="name-band-total">
+          <span
+            v-if="village.personCounts"
+            class="name-band-total"
+            role="img"
+            :aria-label="totalText(toDisplayCounts(village.personCounts).total)"
+            v-tooltip.top="totalText(toDisplayCounts(village.personCounts).total)"
+          >
             <i class="pi pi-users" />{{ toDisplayCounts(village.personCounts).total }}
           </span>
         </div>

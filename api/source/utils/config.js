@@ -24,7 +24,14 @@ const config = {
         // civil dates in this zone; used to resolve "today" for date-range
         // defaults so boundaries match the users' calendar, not the server's.
         civilTimeZone: process.env.VG_CIVIL_TZ || "America/New_York",
-        dependencyRetries: process.env.VG_DEPENDENCY_RETRIES || 24
+        dependencyRetries: process.env.VG_DEPENDENCY_RETRIES || 24,
+        // GET /sync/changes stops at a gap in auditId (a write not committed
+        // yet) until the row after the gap is this many seconds old; then the
+        // gap is taken for a rollback and passed.
+        syncChangeGapSeconds: (() => {
+            const val = parseInt(process.env.VG_SYNC_CHANGE_GAP_SECONDS)
+            return Number.isInteger(val) && val >= 0 ? val : 60
+        })()
     },
     client: {
         clientId: process.env.VG_CLIENT_ID || "village-green",
@@ -57,10 +64,6 @@ const config = {
             link: process.env.VG_CLIENT_WELCOME_LINK || ""
         }
     },
-    docs: {
-        disabled: process.env.VG_DOCS_DISABLED  === "true",
-        docsDirectory: process.env.VG_DOCS_DIRECTORY || '../../docs/_build/html',
-    },    
     http: {
         address: process.env.VG_API_ADDRESS || "0.0.0.0",
         port: process.env.VG_API_PORT || 54000,
@@ -69,7 +72,12 @@ const config = {
         tls: {
             key_file: process.env.VG_API_TLS_KEY_FILE,
             key_passphrase: process.env.VG_API_TLS_KEY_PASSPHRASE,
-            cert_file: process.env.VG_API_TLS_CERT_FILE
+            cert_file: process.env.VG_API_TLS_CERT_FILE,
+            toJSON: function () {
+                const {key_passphrase, ...props} = this
+                props.key_passphrase = !!key_passphrase
+                return props
+            }
         }
     },
     database: {
@@ -116,9 +124,6 @@ const config = {
             assertion: process.env.VG_JWT_ASSERTION_CLAIM || "jti"
         }
     },
-    webhook: {
-        key: process.env.VG_SYNC_WEBHOOK_KEY
-    },
     log: {
         level: parseInt(process.env.VG_LOG_LEVEL) || 3,
         mode: process.env.VG_LOG_MODE || 'combined',
@@ -133,15 +138,51 @@ const config = {
         clientSecret: process.env.VG_GOOGLE_CLIENT_SECRET ?? '',
         redirectUri: process.env.VG_GOOGLE_REDIRECT_URI ?? '',
         mapsKey: process.env.VG_GOOGLE_MAPS_KEY ?? '',
+        // Server-side only. Never expose via getClientEnv().
+        // Referer sent with Places API calls so the referrer-restricted Maps
+        // key accepts them. Deliberate — an IP-restricted key is impractical
+        // on Azure App Service and through ngrok; see PlacesService.js.
+        placesReferer: process.env.VG_GOOGLE_PLACES_REFERER ?? '',
+        // logAppConfig() logs this whole object; report the secret's presence,
+        // never its value (same shape as database.toJSON). mapsKey stays in the
+        // clear — getClientEnv() serves it to the browser anyway.
+        toJSON: function () {
+            const {clientSecret, ...props} = this
+            props.clientSecret = !!clientSecret
+            return props
+        }
     },
     anthropic: {
         // Server-side only. Never expose via getClientEnv().
-        apiKey: process.env.VG_ANTHROPIC_API_KEY
+        apiKey: process.env.VG_ANTHROPIC_API_KEY,
+        // The application-import extraction model. A setting rather than a
+        // constant so production can move models with an app-setting change
+        // instead of a rebuild; ApplicationImportService prices it.
+        model: process.env.VG_ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+        // thinking is a thinking.type, effort is output_config.effort; unset
+        // sends neither. The default model runs with up-front thinking off
+        // ("between_tools"), which kept every sample scan under ~9s. That
+        // default applies only while VG_ANTHROPIC_MODEL is unset too, because
+        // other models reject between_tools: rolling back to Opus 4.8 by
+        // model name alone must not break every import.
+        thinking: process.env.VG_ANTHROPIC_THINKING ||
+          (process.env.VG_ANTHROPIC_MODEL ? undefined : 'between_tools'),
+        effort: process.env.VG_ANTHROPIC_EFFORT,
+        toJSON: function () {
+            const {apiKey, ...props} = this
+            props.apiKey = !!apiKey
+            return props
+        }
     },
     keycloak: {
         // Server-side only. Never expose via getClientEnv().
         adminClientId: process.env.VG_KC_ADMIN_CLIENT_ID,
-        adminClientSecret: process.env.VG_KC_ADMIN_CLIENT_SECRET
+        adminClientSecret: process.env.VG_KC_ADMIN_CLIENT_SECRET,
+        toJSON: function () {
+            const {adminClientSecret, ...props} = this
+            props.adminClientSecret = !!adminClientSecret
+            return props
+        }
     },
     privacy: {
         ackIntervalDays: (() => {
@@ -158,7 +199,12 @@ const config = {
         // POST; must match the sidecar's VG_ENROLL_SIDECAR_KEY. Unset => the
         // API skips the POST and logs an error (fail-closed).
         // Server-side only. Never expose via getClientEnv().
-        sidecarKey: process.env.VG_ENROLL_SIDECAR_KEY
+        sidecarKey: process.env.VG_ENROLL_SIDECAR_KEY,
+        toJSON: function () {
+            const {sidecarKey, ...props} = this
+            props.sidecarKey = !!sidecarKey
+            return props
+        }
     }
 }
 

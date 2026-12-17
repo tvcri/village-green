@@ -4,21 +4,22 @@ import { useRouter, useRoute } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
-import Button from 'primevue/button'
-import Select from 'primevue/select'
 import Checkbox from 'primevue/checkbox'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import ExportButton from '../../../components/ExportButton.vue'
+import TableFooter from '../../../components/TableFooter.vue'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { useDebouncedRef } from '../../../shared/composables/useDebouncedRef.js'
 import { getVillageVolunteers } from '../api/volunteerApi.js'
 import { getVillagePersons } from '../../../shared/api/villageApi.js'
-import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
+import { toCsv, downloadCsv, buildFlagColumns, withFlagValues, flagColumn } from '../../../shared/lib/csvUtils.js'
+import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
 import { setPendingHighlight, consumePendingHighlight } from '../../../shared/lib/pendingHighlight.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
+import { personExportColumns, personExportValues } from '../../../shared/lib/personExport.js'
 import { useAnalytics } from '../../../shared/composables/useAnalytics.js'
 
 defineOptions({ name: 'VolunteerList' })
@@ -35,10 +36,21 @@ onMounted(() => {
 })
 
 const villageId = computed(() => route.params.villageId)
+const { hasPermission } = useCurrentUser()
+
+// person:read_birth_date: the API omits birthDate for holders without it, so
+// the export drops the column rather than shipping it empty.
+const canReadBirthDate = computed(() => hasPermission('person:read_birth_date', villageId.value))
+const canReadBirthMonth = computed(() => hasPermission('person:read_birth_month', villageId.value))
+// person:read_demographics, the same way, for gender/ethnicity/race/veteran.
+const canReadDemographics = computed(() => hasPermission('person:read_demographics', villageId.value))
+// The API returns isAlsoMember only with member:read.
+const canReadMembers = computed(() => hasPermission('member:read', villageId.value))
 const isCreatingSheet = ref(false)
 const searchText = useDebouncedRef('', 300)
 const pageRows = ref(10)
 const selectedCapabilities = ref([])
+const bothRolesOnly = ref(false)
 const sortField = ref('fullName')
 const sortDir = ref('asc')
 const capabilityOptions = ['Errands', 'Friends', 'Home Help', 'Rides', 'Tech Support']
@@ -63,6 +75,7 @@ const { pause: pauseVillageWatch, resume: resumeVillageWatch } = watch(() => rou
   fetchedByWatch.value = true
   searchText.immediate('')
   selectedCapabilities.value = []
+  bothRolesOnly.value = false
   fetchVolunteers()
   persons.value = null
 })
@@ -90,6 +103,7 @@ onActivated(() => {
   navigatedToDetail.value = false
   searchText.immediate('')
   selectedCapabilities.value = []
+  bothRolesOnly.value = false
   fetchVolunteers()
   persons.value = null
 })
@@ -109,7 +123,7 @@ const filteredVolunteers = computed(() => {
       )
     }
 
-    return nameMatch && capabilityMatch
+    return nameMatch && capabilityMatch && (!bothRolesOnly.value || v.isAlsoMember)
   })
 
   result.sort((a, b) => {
@@ -124,11 +138,22 @@ const filteredVolunteers = computed(() => {
 
 const isEmpty = computed(() => !isLoading.value && filteredVolunteers.value.length === 0)
 
+// One flag column per capability present in the filtered rows, so the export
+// mirrors the table state that produced it.
+const capabilityFlags = computed(() => buildFlagColumns(filteredVolunteers.value, 'capabilities'))
+
 const volunteersForCsv = computed(() => {
   if (!Array.isArray(persons.value)) return []
+  const { values } = capabilityFlags.value
   return filteredVolunteers.value.map(v => {
     const p = persons.value?.find(p => p.personId === v.personId) ?? {}
-    return { ...p, ...v, capabilities: v.capabilities?.join('; ') ?? '' }
+    return {
+      fullName: v.fullName,
+      ...withFlagValues(v, 'capabilities', values),
+      capabilities: v.capabilities?.join('; ') ?? '',
+      isAlsoMember: v.isAlsoMember ? 1 : 0,
+      ...personExportValues(p),
+    }
   })
 })
 
@@ -144,27 +169,18 @@ const navigateToVolunteer = (volunteer) => {
   })
 }
 
-const columnsForCsv = [
+// Volunteer columns first, then the person block every roster download shares.
+const columnsForCsv = computed(() => [
   { header: 'Full Name', key: 'fullName' },
   { header: 'Capabilities', key: 'capabilities' },
-  { header: 'Email', key: 'email' },
-  { header: 'Phone', key: 'phone' },
-  { header: 'Cell', key: 'cell' },
-  { header: 'Address', key: 'address' },
-  { header: 'City', key: 'city' },
-  { header: 'State', key: 'state' },
-  { header: 'Zip', key: 'zip' },
-  { header: 'Municipality', key: 'town' },
-  { header: 'Birth Date', key: 'birthDate' },
-  { header: 'Emergency Contact Name', key: 'emergencyContactName' },
-  { header: 'Emergency Contact Relationship', key: 'emergencyContactRelationship' },
-  { header: 'Emergency Contact Phone', key: 'emergencyContactPhone' },
-  { header: 'Emergency Contact Email', key: 'emergencyContactEmail' }
-]
+  ...capabilityFlags.value.columns,
+  ...(canReadMembers.value ? [flagColumn('Also a Member', 'isAlsoMember')] : []),
+  ...personExportColumns({ birthDate: canReadBirthDate.value, birthMonth: canReadBirthMonth.value, demographics: canReadDemographics.value }),
+])
 
 const handleDownloadCsv = async () => {
   if (!persons.value) await fetchPersons()
-  const csv = toCsv(volunteersForCsv.value, columnsForCsv)
+  const csv = toCsv(volunteersForCsv.value, columnsForCsv.value)
   const villageName = persons.value?.[0]?.village?.name || 'village'
   const filename = `${villageName}-volunteers.csv`
   downloadCsv(csv, filename)
@@ -180,7 +196,7 @@ async function handleCreateSheet() {
 
     const result = await createSheet(
       volunteersForCsv.value,
-      columnsForCsv,
+      columnsForCsv.value,
       sheetName
     )
 
@@ -261,6 +277,10 @@ async function handleCreateSheet() {
             <label :for="`capability-${capability}`">{{ capability }}</label>
           </div>
         </div>
+        <div v-if="canReadMembers" class="role-filter">
+          <Checkbox v-model="bothRolesOnly" input-id="both-roles" binary />
+          <label for="both-roles">Both roles</label>
+        </div>
       </div>
     </div>
 
@@ -294,8 +314,8 @@ async function handleCreateSheet() {
       @row-click="(event) => navigateToVolunteer(event.data)"
       @filter="trackEvent('filter_applied')"
     >
-      <Column field="fullName" header="Name" sortable style="width: 50%"></Column>
-      <Column header="Capabilities" style="width: 50%">
+      <Column field="fullName" header="Name" sortable style="width: 40%"></Column>
+      <Column header="Capabilities" style="width: 45%">
         <template #body="slotProps">
           <div class="capabilities-list">
             <Tag
@@ -310,18 +330,19 @@ async function handleCreateSheet() {
           </div>
         </template>
       </Column>
-      <template #paginatorcontainer="{ first, last, page, pageCount, prevPageCallback, nextPageCallback, totalRecords }">
-        <div class="paginator-container">
-          <Button icon="pi pi-chevron-left" text rounded @click="prevPageCallback" :disabled="page === 0" />
-          <span class="paginator-info">{{ first }}–{{ last }} of {{ totalRecords }}</span>
-          <Button icon="pi pi-chevron-right" text rounded @click="nextPageCallback" :disabled="page === pageCount - 1" />
-          <Select v-model="pageRows" :options="[10, 25, 50, 100]" />
+      <Column v-if="canReadMembers" field="isAlsoMember" header="Member" sortable style="width: 15%">
+        <template #body="slotProps">
+          <i v-if="slotProps.data.isAlsoMember" class="pi pi-check" aria-label="Also a member"></i>
+        </template>
+      </Column>
+      <template #paginatorcontainer="footer">
+        <TableFooter v-bind="footer" v-model="pageRows">
           <ExportButton
             :disabled="isLoading || isCreatingSheet"
             @download="handleDownloadCsv"
             @export="handleCreateSheet"
           />
-        </div>
+        </TableFooter>
       </template>
     </DataTable>
 
@@ -347,6 +368,10 @@ async function handleCreateSheet() {
             </span>
           </div>
           <span v-else class="no-capabilities">None listed</span>
+        </div>
+        <div v-if="canReadMembers && volunteer.isAlsoMember" class="card-row">
+          <span class="label">Also a member</span>
+          <i class="pi pi-check"></i>
         </div>
       </div>
     </div>
@@ -389,10 +414,20 @@ h1 {
   gap: 0.5rem;
 }
 
-.capability-filter label {
+.capability-filter label,
+.role-filter label {
   cursor: pointer;
   font-size: 0.9rem;
   color: var(--color-text-primary);
+}
+
+/* Set apart from the capability checkboxes: it ANDs, they OR. */
+.role-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--color-border-default);
 }
 
 .search-input:focus {

@@ -23,7 +23,7 @@ export function toDisplayCounts (counts) {
 }
 
 /**
- * Sum every village's person and request counts into the Meta Village
+ * Sum every village's person and request counts into the Hub card's
  * aggregate. Returns null when there is no aggregate to show — a single
  * village is already its own total, so the card would just be a duplicate.
  */

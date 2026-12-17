@@ -56,26 +56,26 @@ export function applyPlants (ds, rng) {
   }
   plants.memberAndVolunteer = who(both.personId)
 
-  // >=1 inactive member and >=1 inactive volunteer (5% can round to 0 on tiny configs)
+  // >=1 non-Active member and >=1 non-Active volunteer (5% can round to 0 on tiny configs)
   if (!ds.member.some(m => m.status !== 'Active')) {
     const m = ds.member[ds.member.length - 1]
-    m.status = 'Inactive'; m.dropReason = 'Moved away'
+    m.status = 'Pending'
   }
-  if (!ds.volunteer.some(v => v.active === 0)) {
+  if (!ds.volunteer.some(v => v.status !== 'Active')) {
     // VSS identity = active volunteers only — prefer flipping a volunteer with
     // no VSS account so a tiny config can't silently knock out a demoable VSS login
     const vssUsernames = new Set(ds.user_data.map(u => u.username))
     const noVssAccount = (v) => !vssUsernames.has(personById[v.personId]?.email)
     const target = ds.volunteer.filter(noVssAccount).at(-1) || ds.volunteer[ds.volunteer.length - 1]
-    target.active = 0
+    target.status = 'Dropped'
   }
   plants.inactiveMembers = ds.member.filter(m => m.status !== 'Active').map(m => ({ ...who(m.personId), status: m.status }))
-  plants.inactiveVolunteers = ds.volunteer.filter(v => v.active === 0).map(v => who(v.personId))
+  plants.inactiveVolunteers = ds.volunteer.filter(v => v.status !== 'Active').map(v => who(v.personId))
 
-  // confidential-notes member (0.4 prob — force if absent)
-  let conf = ds.member.find(m => m.confidentialNotes)
-  if (!conf) { conf = ds.member[0]; conf.confidentialNotes = 'Family requests staff-only handling of contact changes.' }
-  plants.confidentialNotesMember = who(conf.personId)
+  // service-coordinator-notes member (0.4 prob — force if absent)
+  let conf = ds.member.find(m => m.scNotes)
+  if (!conf) { conf = ds.member[0]; conf.scNotes = 'Family requests staff-only handling of contact changes.' }
+  plants.scNotesMember = who(conf.personId)
 
   // flexible ride + out->home ride — flip one existing ride if probability missed
   const rides = ds.service_request.filter(sr => sr.serviceName.startsWith('Ride:'))

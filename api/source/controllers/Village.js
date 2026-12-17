@@ -124,6 +124,10 @@ module.exports.getVillageMembers = async function getVillageMembers (req, res, n
     }
 
     const response = await VillageService.getVillageMembers(villageId)
+    // The flag discloses volunteer status, so it needs volunteer:read too.
+    if (!hasPermission(req.userObject, 'volunteer:read', { villageId })) {
+      for (const member of response) delete member.isAlsoVolunteer
+    }
     res.json(response)
   }
   catch (err) {
@@ -144,6 +148,10 @@ module.exports.getVillageVolunteers = async function getVillageVolunteers (req, 
     }
 
     const response = await VillageService.getVillageVolunteers(villageId)
+    // The flag discloses member status, so it needs member:read too.
+    if (!hasPermission(req.userObject, 'member:read', { villageId })) {
+      for (const volunteer of response) delete volunteer.isAlsoMember
+    }
     res.json(response)
   }
   catch (err) {
@@ -163,7 +171,7 @@ module.exports.getVillagePersons = async function getVillagePersons (req, res, n
       throw new SmError.NotFoundError()
     }
 
-    const response = await VillageService.getVillagePersons(villageId)
+    const response = await VillageService.getVillagePersons(villageId, req.userObject)
     res.json(response)
   }
   catch (err) {
@@ -184,7 +192,7 @@ module.exports.getVillagePerson = async function getVillagePerson (req, res, nex
       throw new SmError.NotFoundError()
     }
 
-    const response = await VillageService.getVillagePerson(villageId, personId)
+    const response = await VillageService.getVillagePerson(villageId, personId, req.userObject)
     if (!response) {
       throw new SmError.NotFoundError()
     }
@@ -229,7 +237,10 @@ module.exports.getVillageServiceRequests = async function getVillageServiceReque
 module.exports.getVillageMetrics = async function getVillageMetrics (req, res, next) {
   try {
     const villageId = req.params.villageId
-    if (!hasPermission(req.userObject, 'sr:read', { villageId })) {
+    // Each program's block needs its own read permission; either one admits.
+    const includeServiceRequests = hasPermission(req.userObject, 'sr:read', { villageId })
+    const includeFriends = hasPermission(req.userObject, 'friend:read', { villageId })
+    if (!includeServiceRequests && !includeFriends) {
       throw new SmError.PrivilegeError()
     }
     // Default the range end to today in the deployment's civil timezone, so
@@ -241,7 +252,7 @@ module.exports.getVillageMetrics = async function getVillageMetrics (req, res, n
     if (!existing) {
       throw new SmError.NotFoundError()
     }
-    const response = await VillageService.getVillageMetrics(villageId, start, end)
+    const response = await VillageService.getVillageMetrics(villageId, start, end, { includeServiceRequests, includeFriends })
     res.json(response)
   }
   catch (err) {

@@ -175,12 +175,9 @@ function getPoolConfig() {
       program_name: 'village-green'
     },
     typeCast: function (field, next) {
-      if ((field.type === "BIT") && (field.length === 1)) {
-        let bytes = field.buffer() || [0]
-        return( bytes[ 0 ] === 1 )
-      }
-      return next()
-    } 
+      const bit = castBit(field)
+      return bit === undefined ? next() : bit
+    }
   }
   if (config.database.password) {
     poolConfig.password = config.database.password
@@ -284,6 +281,19 @@ function attachPoolEventHandlers(pool) {
     logger.writeInfo('mysql', 'poolEvent', { event: 'remove', socket, remaining: pool.pool._allConnections.toArray().length, authorized: connection.authorized })
   })  
 }
+
+// BIT(1) -> true/false, and SQL NULL -> null; undefined for any other field.
+// field.buffer() is null for a SQL NULL. The old `|| [0]` fallback collapsed
+// NULL to false, so a nullable BIT(1) could never read back as null even
+// though every such field is `nullable: true` in the OAS (person.isVeteran,
+// member.printedNewsletter). Shared by the pool and the
+// appdata export's own stream, so the two cannot drift apart again.
+function castBit (field) {
+  if (field.type !== 'BIT' || field.length !== 1) return undefined
+  const bytes = field.buffer()
+  return bytes === null ? null : bytes[0] === 1
+}
+module.exports.castBit = castBit
 
 module.exports.initializeDatabase = async function () {
   try {
@@ -421,6 +431,13 @@ module.exports.jsonArrayAgg = function ({value, orderBy = '', distinct = false})
   return `cast(concat('[', group_concat(${distinct ? 'distinct ' : ''}${value} ${orderBy ? `order by ${orderBy}` : ''}), ']') as json)`
 }
 
+// A service request's destinations as a JSON array in entry order, [] when none.
+// Ids are not exposed: they are reissued on every save.
+module.exports.srDestinationsJson = function (srAlias) {
+  const value = `JSON_OBJECT('destination', d.destination, 'address', d.address, 'city', d.city, 'state', d.state, 'zip', d.zip, 'phone', d.phone)`
+  return `COALESCE((SELECT ${module.exports.jsonArrayAgg({ value, orderBy: 'd.id' })} FROM service_request_destination d WHERE d.serviceRequestId = ${srAlias}.id), JSON_ARRAY())`
+}
+
 // The closed category <-> serviceName vocabulary. Single source of truth for:
 //  - VolunteerRequestService.buildCapabilityPrefixCase (capability -> prefix)
 //  - metrics byCategory derivation (serviceName -> category)
@@ -437,6 +454,12 @@ module.exports.SERVICE_CATEGORIES = [
   { category: 'Home Help',    capability: 'Home Help',    match: { exact: 'Household Chores/Handy Help' } },
   { category: 'Tech Support', capability: 'Tech Support', match: { exact: 'Tech Support' } },
 ]
+
+// True when serviceName is in the Rides category (the `Ride:` prefix vocabulary).
+module.exports.isRide = function (serviceName) {
+  const { prefix } = module.exports.SERVICE_CATEGORIES.find(c => c.category === 'Rides').match
+  return typeof serviceName === 'string' && serviceName.startsWith(prefix)
+}
 
 // serviceName -> category as a SQL CASE over `colExpr`. Vocabulary values are
 // developer-controlled literals (closed set), not user input — safe to inline.

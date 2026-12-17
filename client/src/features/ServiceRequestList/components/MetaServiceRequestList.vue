@@ -14,6 +14,7 @@ import NotificationHistoryDialog from './NotificationHistoryDialog.vue'
 import ServiceRequestTable from './ServiceRequestTable.vue'
 import { useToast } from 'primevue/usetoast'
 import ExportButton from '../../../components/ExportButton.vue'
+import DateRangeRow from '../../../components/DateRangeRow.vue'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getServiceRequests } from '../api/serviceRequestApi.js'
 import { useServiceRequestFilters } from '../composables/useServiceRequestFilters.js'
@@ -21,6 +22,7 @@ import { useServiceRequestWindow, ALL_STATUSES } from '../composables/useService
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { setPendingHighlight, consumePendingHighlight } from '../../../shared/lib/pendingHighlight.js'
 import { toCsv, downloadCsv, withLocalDateTimeColumns } from '../../../shared/lib/csvUtils.js'
+import { withDestinationColumns } from '../lib/destinations.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
 defineOptions({ name: 'MetaServiceRequestList' })
 
@@ -79,7 +81,7 @@ const shared = useServiceRequestFilters(requests, { initialStatuses: ['open', 'c
 const {
   selectedMember, selectedVolunteer, selectedService, idSearch, selectedStatuses,
   memberNames: memberOptions, volunteerNames: volunteerOptions,
-  serviceNames: serviceOptions, clearAll
+  serviceNames: serviceOptions, clearAll, statusFilterLabel
 } = shared
 
 // The Selects use null as "no filter" (so show-clear only appears for a real
@@ -178,14 +180,14 @@ const columnsForCsv = [
 const DATE_TIME_CSV_KEYS = ['createdAt']
 
 const handleDownloadCsv = async () => {
-  const csv = toCsv(withLocalDateTimeColumns(filteredRequests.value, DATE_TIME_CSV_KEYS), columnsForCsv)
+  const csv = toCsv(withLocalDateTimeColumns(withDestinationColumns(filteredRequests.value), DATE_TIME_CSV_KEYS), columnsForCsv)
   downloadCsv(csv, 'service-requests.csv')
 }
 
 async function handleCreateSheet() {
   try {
     isCreatingSheet.value = true
-    const result = await createSheet(withLocalDateTimeColumns(filteredRequests.value, DATE_TIME_CSV_KEYS), columnsForCsv, 'Village Green Service Requests')
+    const result = await createSheet(withLocalDateTimeColumns(withDestinationColumns(filteredRequests.value), DATE_TIME_CSV_KEYS), columnsForCsv, 'Village Green Service Requests')
     const sheetUrl = result.url || result
     if (result.popupBlocked) {
       if (toast) {
@@ -238,7 +240,8 @@ const tableProps = computed(() => ({
   hasLoadedOnce: hasLoadedOnce.value,
   error: error.value,
   showVillageColumn: true,
-  flashRowId: flashRowId.value
+  flashRowId: flashRowId.value,
+  statusFilterLabel: statusFilterLabel.value
 }))
 
 const onRowClick = (event) => navigateToRequest(event.data.serviceRequestId, event.data.villageId)
@@ -306,12 +309,18 @@ const clearFilters = () => {
         <div v-if="!filtersCollapsed" class="filters-content">
           <div class="status-filter-group">
             <label class="filter-group-label">Status:</label>
-            <div class="status-filters">
-              <div v-for="status in ALL_STATUSES" :key="status" class="status-filter">
-                <Checkbox v-model="selectedStatuses" :input-id="`status-${status}`" :value="status" />
-                <label :for="`status-${status}`">{{ status.charAt(0).toUpperCase() + status.slice(1) }}</label>
+            <div class="status-row">
+              <div class="status-filters">
+                <div v-for="status in ALL_STATUSES" :key="status" class="status-filter">
+                  <Checkbox v-model="selectedStatuses" :input-id="`status-${status}`" :value="status" />
+                  <label :for="`status-${status}`">{{ status.charAt(0).toUpperCase() + status.slice(1) }}</label>
+                </div>
               </div>
-              <div class="status-filter">
+              <!-- VSS Signup is not a status -- it's an orthogonal "how did this
+                   request get picked up" flag. Kept on the status line to avoid
+                   a whole extra row, but pushed to the right so it doesn't read
+                   as a sixth status checkbox. -->
+              <div class="vss-filter">
                 <Checkbox v-model="vssSignupOnly" input-id="vss-signup-filter" binary />
                 <label for="vss-signup-filter">VSS Signup</label>
               </div>
@@ -328,11 +337,36 @@ const clearFilters = () => {
           </div>
           <div class="search-box">
             <label>Member:</label>
-            <Select v-model="memberChoice" :options="memberOptions" placeholder="All members" show-clear />
+            <!-- `filter` searches within the existing options; it cannot yield
+                 an off-list value. (`editable` is the prop that would allow
+                 free text -- deliberately not used.) Options are "Last, First",
+                 so filterMatchMode must be `contains` for a first-name search
+                 to hit. -->
+            <Select
+              v-model="memberChoice"
+              :options="memberOptions"
+              placeholder="All members"
+              show-clear
+              filter
+              filter-match-mode="contains"
+              filter-placeholder="Type to find a member"
+              reset-filter-on-hide
+              auto-filter-focus
+            />
           </div>
           <div class="search-box">
             <label>Volunteer:</label>
-            <Select v-model="volunteerChoice" :options="volunteerOptions" placeholder="All volunteers" show-clear />
+            <Select
+              v-model="volunteerChoice"
+              :options="volunteerOptions"
+              placeholder="All volunteers"
+              show-clear
+              filter
+              filter-match-mode="contains"
+              filter-placeholder="Type to find a volunteer"
+              reset-filter-on-hide
+              auto-filter-focus
+            />
           </div>
           <div class="search-box">
             <label>Service:</label>
@@ -353,15 +387,7 @@ const clearFilters = () => {
       </div>
     </div>
 
-    <div class="date-range">
-      <label for="window-start">From</label>
-      <!-- .lazy: commit on change, not per keystroke-segment — typing a
-           year would otherwise fire fetches for values like 0002-… -->
-      <input id="window-start" v-model.lazy="windowStart" type="date" >
-      <label for="window-end">To</label>
-      <input id="window-end" v-model.lazy="windowEnd" type="date" >
-      <small>Leave “To” empty for no upper bound.</small>
-    </div>
+    <DateRangeRow v-model:start="windowStart" v-model:end="windowEnd" />
 
     <ServiceRequestTable v-bind="tableProps" @row-click="onRowClick">
       <template #actions="{ data }">
@@ -369,7 +395,7 @@ const clearFilters = () => {
           <Button icon="pi pi-bell" v-tooltip="'Show Notifications'" class="p-button-rounded p-button-text p-button-sm" aria-label="Notification history" @click.stop="openHistory(data)" />
           <span v-if="data.notifications?.length === 0 && !data.requestNumber" class="bell-alert-icon" aria-hidden="true"></span>
         </span>
-        <Button v-if="canWriteSr && data.status !== 'Unmatched'" icon="pi pi-pencil" v-tooltip="'Edit Request'" class="p-button-rounded p-button-text p-button-sm" @click.stop="navigateToEditRequest(data.serviceRequestId)" />
+        <Button v-if="canWriteSr" icon="pi pi-pencil" v-tooltip="'Edit Request'" class="p-button-rounded p-button-text p-button-sm" @click.stop="navigateToEditRequest(data.serviceRequestId)" />
       </template>
     </ServiceRequestTable>
 
@@ -413,13 +439,19 @@ h1 { margin: 1rem 0 0 0; color: var(--color-text-primary); }
 .filters-content .search-box label { font-weight: 500; color: var(--color-text-primary); font-size: 0.9rem; }
 .status-filters { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .status-filter { display: flex; align-items: center; gap: 0.375rem; }
+/* margin-left:auto pushes VSS Signup to the far right of the status line. The
+   distance is the separation -- it is not a status, and sitting apart from the
+   five status boxes says so. A divider was tried here and removed: at this
+   size the border token is near-invisible in both themes, and a rule with
+   nothing either side of it reads as an artifact rather than a boundary. */
+.status-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.vss-filter { display: flex; align-items: center; gap: 0.375rem; margin-left: auto; }
 @media (max-width: 768px) {
   .service-request-list { padding: 1rem; }
+  /* Once the row wraps, VSS gets its own line -- pushing it right there would
+     strand it, so let it sit with the statuses. */
+  .vss-filter { margin-left: 0; }
 }
-.date-range { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.date-range label { color: var(--color-text-dim); font-size: 0.9rem; }
-.date-range input[type="date"] { padding: 0.4rem 0.5rem; border: 1px solid var(--p-inputtext-border-color, #ccc); border-radius: 4px; background: var(--p-inputtext-background, transparent); color: inherit; }
-.date-range small { color: var(--color-text-dim); }
 .bell-wrapper { position: relative; display: inline-flex; }
 .bell-alert-icon { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; background: #ff9800; color: #fff; border-radius: 50%; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; line-height: 1; }
 </style>

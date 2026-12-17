@@ -28,7 +28,7 @@ vi.mock('../api/serviceRequestApi.js', () => ({
       memberFullName: 'Alice Anderson',
       volunteerFullName: 'Vera Volunteer',
       serviceDate: '2026-07-20',
-      city: 'Springfield',
+      destinations: [{ destination: 'Mercy Clinic', address: '1 Main St', city: 'Springfield', state: 'RI', zip: null, phone: null }],
       villageName: 'Testville',
       createdAt: '2026-07-01T12:00:00Z',
       vssSignup: true
@@ -41,7 +41,7 @@ vi.mock('../api/serviceRequestApi.js', () => ({
       memberFullName: 'Bob Baker',
       volunteerFullName: 'Wally Volunteer',
       serviceDate: '2026-07-21',
-      city: 'Springfield',
+      destinations: [{ destination: 'Mercy Clinic', address: '1 Main St', city: 'Springfield', state: 'RI', zip: null, phone: null }],
       villageName: 'Testville',
       createdAt: '2026-07-02T12:00:00Z',
       vssSignup: false
@@ -167,7 +167,7 @@ describe('MetaServiceRequestList CSV download', () => {
     // The inputs are v-model.lazy, so the ref only updates on `change`.
     // fireEvent.update alone fires `input` and would leave the ref untouched —
     // the assertion below would then pass without the window ever moving.
-    const fromInput = container.querySelector('#window-start')
+    const fromInput = container.querySelector('.date-range input[type="date"]')
     fromInput.value = '2026-06-01'
     await fireEvent.change(fromInput)
 
@@ -203,7 +203,7 @@ describe('MetaServiceRequestList CSV download', () => {
     expect(getServiceRequests).not.toHaveBeenCalled()
   })
 
-  it('hides the edit pencil for an Unmatched row but shows it for a non-Unmatched row', async () => {
+  it('shows the edit pencil on an Unmatched row, like any other row', async () => {
     const { getServiceRequests } = await import('../api/serviceRequestApi.js')
     // The default client-side status filter is Open+Confirmed only (see
     // "shows only open and confirmed rows on first load" above), so an
@@ -215,7 +215,7 @@ describe('MetaServiceRequestList CSV download', () => {
     const { container, findAllByText, getByTitle } = render(MetaServiceRequestList, { global: { plugins: [PrimeVue] } })
 
     await findAllByText('M-2')
-    await waitFor(() => expect(container.querySelector('#window-start')).toBeTruthy())
+    await waitFor(() => expect(container.querySelector('.date-range input[type="date"]')).toBeTruthy())
     await fireEvent.click(getByTitle('Clear all filters'))
 
     await findAllByText('M-1')
@@ -225,11 +225,10 @@ describe('MetaServiceRequestList CSV download', () => {
     const unmatchedRow = rows.find(r => r.textContent.includes('M-1'))
     const openRow = rows.find(r => r.textContent.includes('M-2'))
 
-    expect(unmatchedRow.querySelector('.pi-pencil')).toBeNull()
+    // Coordinators record what happened to an Unmatched request (Completed
+    // with a volunteer, a cancel reason, or a correction) through the form.
+    expect(unmatchedRow.querySelector('.pi-pencil')).not.toBeNull()
     expect(openRow.querySelector('.pi-pencil')).not.toBeNull()
-    // Prove the bell itself is unaffected by the missing pencil — the gate is
-    // the status, not a broader loss of row actions.
-    expect(unmatchedRow.querySelector('.pi-bell')).not.toBeNull()
   })
 
   it('shows only VSS signup rows when the VSS Signup checkbox is checked', async () => {
@@ -244,5 +243,30 @@ describe('MetaServiceRequestList CSV download', () => {
 
     await waitFor(() => expect(screen.queryAllByText('Bob Baker')).toHaveLength(0))
     expect(screen.getAllByText('Alice Anderson').length).toBeGreaterThan(0)
+  })
+
+  it('exports multiple destinations as aligned, joined columns', async () => {
+    const { getServiceRequests } = await import('../api/serviceRequestApi.js')
+    getServiceRequests.mockResolvedValueOnce([
+      {
+        serviceRequestId: 1, displayNumber: 101, status: 'Open', serviceName: 'Ride to Clinic',
+        memberFullName: 'Alice Anderson', serviceDate: '2026-07-20', villageName: 'Testville',
+        destinations: [
+          { destination: 'CVS Pharmacy', address: '1 Main St', city: 'Wakefield', state: 'RI' },
+          { destination: 'Dr. Smith', address: '2 Elm St', city: 'Kingston', state: 'RI' }
+        ]
+      }
+    ])
+    render(MetaServiceRequestList, { global: { plugins: [PrimeVue] } })
+    await screen.findAllByText('Alice Anderson')
+    await fireEvent.click(screen.getByText('Download'))
+    await waitFor(() => expect(downloadCsv).toHaveBeenCalled())
+    const [csv] = downloadCsv.mock.calls[0]
+    const [header, row] = csv.split('\n')
+    const h = header.split(',')
+    expect(row).toContain('CVS Pharmacy; Dr. Smith')
+    expect(row).toContain('Wakefield; Kingston')
+    expect(h.indexOf('Destination')).toBeLessThan(h.indexOf('City'))
+    expect(row).toContain('1 Main St; 2 Elm St')
   })
 })

@@ -38,8 +38,13 @@ class State extends EventEmitter {
   /** @type {Number} */
   #changeTimeoutId
 
-  /** @type {Date} */
-  #ceDumpTime
+  /**
+   * Whether the one-time boot checks have passed. A gate on `available`, not a
+   * dependency: unlike db and oidc it cannot become false again, so it stays
+   * out of dependencyStatus and apiState.
+   * @type {boolean}
+   */
+  #bootComplete = false
 
   /**
    * Creates an instance of State.
@@ -63,7 +68,6 @@ class State extends EventEmitter {
       oidc: false
     }
     this.#endpoints = endpoints
-    this.#ceDumpTime = null
   }
 
   /**
@@ -83,7 +87,7 @@ class State extends EventEmitter {
    * @private
    */
   #setStateFromDependencyStatus() {
-    if (this.#dependencyStatus.db && this.#dependencyStatus.oidc) {
+    if (this.#bootComplete && this.#dependencyStatus.db && this.#dependencyStatus.oidc) {
       this.setState('available')
     }
     else {
@@ -101,6 +105,16 @@ class State extends EventEmitter {
     this.#currentState = state
     this.#stateDate = new Date()
     this.#emitStateChangedEvent()
+  }
+
+  /**
+   * Marks the one-time boot checks as passed, so the API can become available
+   * once db and oidc are up. Until then their flips leave it 'starting'.
+   */
+  setBootComplete() {
+    if (this.#bootComplete) return
+    this.#bootComplete = true
+    this.#setStateFromDependencyStatus()
   }
 
   /**
@@ -171,26 +185,9 @@ class State extends EventEmitter {
       since: this.#stateDate,
       dependencies: this.#dependencyStatus,
       endpoints: this.#endpoints,
-      ceDumpTime: this.#ceDumpTime,
     }
   }
 
-  /**
-   * Sets the ceDumpTime.
-   * @param {Date} time - The new ceDumpTime.
-   */
-  set ceDumpTime(time) {
-    this.#ceDumpTime = time
-  }
-
-  /**
-   * Gets the ceDumpTime.
-   * @type {Date}
-   * @readonly
-   */
-  get ceDumpTime() {
-    return this.#ceDumpTime
-  }
 }
 
 const state = new State()

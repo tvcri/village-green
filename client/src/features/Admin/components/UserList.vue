@@ -13,10 +13,15 @@ import Tag from 'primevue/tag'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { formatLocalDateTime } from '../../../shared/lib/dateUtils.js'
 import { getUsersWithGrants, deleteUser } from '../../../shared/api/userApi.js'
-import { getDeleteConfirmCopy, extractApiErrorMessage } from '../lib/userAdminHelpers.js'
+import { getDeleteConfirmCopy, extractApiErrorMessage, privacyAckStatus } from '../lib/userAdminHelpers.js'
 import AccessTags from '../../../components/AccessTags.vue'
 import { accessSortString, matchesScopeFilter, HUB_FILTER } from '../../../shared/lib/accessTagHelpers.js'
 import { getVillages } from '../api/villageGrantApi.js'
+import ExportButton from '../../../components/ExportButton.vue'
+import TableFooter from '../../../components/TableFooter.vue'
+import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
+import { createSheet } from '../../../shared/services/googleSheetsService.js'
+import { columnsForCsv, userRowsForCsv } from '../lib/userCsv.js'
 
 defineOptions({ name: 'UserList' })
 
@@ -25,6 +30,7 @@ const toast = useToast()
 
 const searchText = ref('')
 const pageRows = ref(10)
+const isCreatingSheet = ref(false)
 
 const { state: users, isLoading, execute: refetchUsers } = useAsyncState(
   () => getUsersWithGrants(),
@@ -64,8 +70,18 @@ const filteredUsers = computed(() => {
 })
 
 // Unavailable = soft-deleted (username retained). The dimmed row IS the
-// status indicator; there is no Status column.
+// status indicator; the table has no Status column. The CSV/Sheet export
+// does add one, since dimming cannot survive a flat file.
 const rowClass = (data) => (data.status === 'available' ? '' : 'row-unavailable')
+
+const PRIVACY_SEVERITY = { Acknowledged: 'success', Pending: 'warn', Never: 'secondary' }
+const PRIVACY_SORT = { Acknowledged: 1, Pending: 2, Never: 3 }
+const privacySortValue = (row) => PRIVACY_SORT[privacyAckStatus(row.privacyStatus)] ?? 4
+
+function privacyTitle(privacyStatus) {
+  const at = privacyStatus?.lastAcknowledgedAt
+  return at ? `Last acknowledged ${formatLocalDateTime(at)}` : 'No acknowledgement on record'
+}
 
 function goToCreate() {
   router.push({ name: 'admin-user-create' })
@@ -77,6 +93,54 @@ function goToGrants(userId, displayName) {
 
 function onRowClick(event) {
   goToGrants(event.data.userId, event.data.displayName)
+}
+
+// Exports exactly the rows the table is showing (search + scope filter
+// applied), so the file always matches what the admin is looking at.
+const usersForCsv = computed(() => userRowsForCsv(filteredUsers.value))
+
+function handleDownloadCsv() {
+  downloadCsv(toCsv(usersForCsv.value, columnsForCsv), 'users.csv')
+}
+
+async function handleCreateSheet() {
+  try {
+    isCreatingSheet.value = true
+    const result = await createSheet(usersForCsv.value, columnsForCsv, 'Village Green Users')
+    const sheetUrl = result.url || result
+    if (result.popupBlocked) {
+      toast.add({
+        severity: 'success',
+        summary: 'Sheet Created',
+        detail: `Your Google Sheet has been created. <a href="${sheetUrl}" target="_blank" style="color: inherit; text-decoration: underline;">Open it here</a>.`,
+        life: 0,
+      })
+    }
+    else {
+      toast.add({
+        severity: 'success',
+        summary: 'Sheet Created',
+        detail: 'Your Google Sheet has been created and opened in a new tab.',
+        life: 3000,
+      })
+    }
+  }
+  catch (err) {
+    let message = 'Failed to create Google Sheet'
+    if (err.message?.includes('Popup was blocked')) {
+      message = 'Please allow popups for this site to use Google Sheets export'
+    }
+    else if (err.message?.includes('timeout')) {
+      message = 'Sheet creation timed out. Please try again.'
+    }
+    else {
+      message = `Error: ${err.message}`
+    }
+    toast.add({ severity: 'error', summary: 'Sheet Creation Failed', detail: message, life: 5000 })
+  }
+  finally {
+    isCreatingSheet.value = false
+  }
 }
 
 async function onDeleteUser(user) {
@@ -138,13 +202,14 @@ async function onDeleteUser(user) {
       :row-class="rowClass"
       @row-click="onRowClick"
     >
-      <template #paginatorcontainer="{ first, last, page, pageCount, prevPageCallback, nextPageCallback, totalRecords }">
-        <div class="paginator-container">
-          <Button icon="pi pi-chevron-left" text rounded @click="prevPageCallback" :disabled="page === 0" />
-          <span class="paginator-info">{{ first }}–{{ last }} of {{ totalRecords }}</span>
-          <Button icon="pi pi-chevron-right" text rounded @click="nextPageCallback" :disabled="page === pageCount - 1" />
-          <Select v-model="pageRows" :options="[10, 25, 50, 100]" />
-        </div>
+      <template #paginatorcontainer="footer">
+        <TableFooter v-bind="footer" v-model="pageRows">
+          <ExportButton
+            :disabled="isLoading || isCreatingSheet"
+            @download="handleDownloadCsv"
+            @export="handleCreateSheet"
+          />
+        </TableFooter>
       </template>
 
       <Column field="username" header="Username" sortable></Column>
@@ -157,6 +222,17 @@ async function onDeleteUser(user) {
             <AccessTags :user="data" />
             <Tag v-if="data.isVolunteer" value="VSS" severity="warn" title="Eligible for Volunteer Self-Signup" />
           </div>
+        </template>
+      </Column>
+      <Column header="Privacy" sortable :sort-field="privacySortValue">
+        <template #body="{ data }">
+          <Tag
+            v-if="privacyAckStatus(data.privacyStatus)"
+            :value="privacyAckStatus(data.privacyStatus)"
+            :severity="PRIVACY_SEVERITY[privacyAckStatus(data.privacyStatus)]"
+            :title="privacyTitle(data.privacyStatus)"
+          />
+          <template v-else>—</template>
         </template>
       </Column>
       <Column field="lastAccess" header="Last Access" sortable>

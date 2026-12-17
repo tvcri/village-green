@@ -12,6 +12,7 @@ import DatePicker from 'primevue/datepicker'
 import Select from 'primevue/select'
 import AutoComplete from 'primevue/autocomplete'
 import Tag from 'primevue/tag'
+import Message from 'primevue/message'
 import Checkbox from 'primevue/checkbox'
 import Popover from 'primevue/popover'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
@@ -19,14 +20,19 @@ import { apiCall, isPrivacyAckError } from '../../../shared/api/apiClient.js'
 import { getServiceRequest } from '../api/serviceRequestApi.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { getVillageMembers } from '../../MemberList/api/memberApi.js'
-import { getPerson } from '../../PersonList/api/personApi.js'
+import { getPerson, geocodeTown } from '../../PersonList/api/personApi.js'
 import { getVillageVolunteers, getVolunteers } from '../../VolunteerList/api/volunteerApi.js'
 import { setPendingHighlight } from '../../../shared/lib/pendingHighlight.js'
 import PersonDetailDialog from '../../../shared/components/PersonDetailDialog.vue'
+import DestinationBlock from './DestinationBlock.vue'
+import DestinationLookupDialog from './DestinationLookupDialog.vue'
+import { destinationsForSave, emptyDestination, isBlankDestination, stateOptions } from '../lib/destinations.js'
 import {
   minutesToTimeString, timeStringToMinutes,
   dateToServiceDate, serviceDateToDate
 } from '../lib/timeFields.js'
+import { dateToServiceDate as civilFromDate, todayCivilDateIn } from '../../../shared/lib/civilDate.js'
+import { pauseCovers, pauseState, pauseTag, pauseSentence, PAUSE_TIME_ZONE } from '../../../shared/lib/volunteerPause.js'
 import { useRequirePermission } from '../../../shared/composables/useRequirePermission.js'
 
 defineOptions({ name: 'ServiceRequestCreateEdit' })
@@ -65,12 +71,6 @@ const { state: existingRequest, isLoading: isLoadingRequest } = useAsyncState(
   { immediate: true }
 )
 
-// Drives both the redirect-away watcher (below) and the template's form gate
-// — the form must not render editable while the redirect is in flight, and
-// this doubles as a defensive gate if the redirect is ever a no-op (e.g. a
-// test/harness that stubs router.push without actually navigating).
-const isUnmatched = computed(() => isEdit.value && existingRequest.value?.status === 'Unmatched')
-
 const form = ref({
   villageId: '',
   memberPersonId: '',
@@ -85,11 +85,7 @@ const form = ref({
   finishTime: null,
   apptTime: null,
   returnTime: null,
-  state: '',
-  city: '',
-  zip: '',
-  address: '',
-  phone: '',
+  destinations: [emptyDestination()],
   start: '',
   startAddress: '',
   startCity: '',
@@ -97,8 +93,7 @@ const form = ref({
   startZip: '',
   startPhone: '',
   instructions: '',
-  description: '',
-  destination: ''
+  description: ''
 })
 
 const isSubmitting = ref(false)
@@ -110,31 +105,18 @@ const cancelPopover = ref(null)
 // Starts true in create mode (no load needed); starts false in edit mode.
 const formLoaded = ref(!isEdit.value)
 
-// Editing an Unmatched request is disallowed for now — the rules around what
-// may change on one are unsettled. A direct/bookmarked/stale URL can still
-// reach this route (the list already hides the pencil, see
-// MetaServiceRequestList.vue), so the guard has to live here too. Redirect to
-// the read-only detail view rather than rendering the form. Uses router.push,
-// like every other navigation in this component (handleCancel, handleSubmit,
-// handleComplete) — this route has no back-history worth suppressing the way
-// useRequirePermission's replace() does for a forbidden page.
-//
-// Returning here matters: populating the form would fire the villageId and
-// isRideService watchers, issuing member/volunteer fetches for a component
-// that is on its way out. formLoaded and the form ref are read only by this
-// component's own watchers, so leaving them untouched is invisible to the
-// detail view we redirect to — it fetches its own copy.
+// Copies, with nulls turned to '' as the form's other fields are: the form edits
+// these objects, and existingRequest must keep what was actually loaded.
+function blocksFromRequest (destinations) {
+  if (!destinations?.length) return [emptyDestination()]
+  return destinations.map((d) => {
+    const block = emptyDestination()
+    for (const field of Object.keys(block)) block[field] = d[field] || ''
+    return block
+  })
+}
+
 watch(existingRequest, async (val) => {
-  if (val && isEdit.value && val.status === 'Unmatched') {
-    toast.add({
-      severity: 'warn',
-      summary: 'Editing unavailable',
-      detail: 'Unmatched requests cannot be edited yet.',
-      life: 4000
-    })
-    router.push({ name: 'service-request-detail', params: { villageId: val.villageId, id: serviceRequestId.value }, query: { from: 'meta' } })
-    return
-  }
   if (val && isEdit.value) {
     formLoaded.value = false
     const extractDate = (dateStr) => {
@@ -159,11 +141,7 @@ watch(existingRequest, async (val) => {
       finishTime: timeStringToMinutes(val.finishTime),
       apptTime: timeStringToMinutes(val.apptTime),
       returnTime: timeStringToMinutes(val.returnTime),
-      state: val.state || '',
-      city: val.city || '',
-      zip: val.zip || '',
-      address: val.address || '',
-      phone: val.phone || '',
+      destinations: blocksFromRequest(val.destinations),
       start: val.start || '',
       startAddress: val.startAddress || '',
       startCity: val.startCity || '',
@@ -171,8 +149,7 @@ watch(existingRequest, async (val) => {
       startZip: val.startZip || '',
       startPhone: val.startPhone || '',
       instructions: val.instructions || '',
-      description: val.description || '',
-      destination: val.destination || ''
+      description: val.description || ''
     }
     await nextTick()
     formLoaded.value = true
@@ -195,12 +172,50 @@ const selectedMemberServiceNotes = computed(() => {
   return member?.serviceNotes || ''
 })
 
+// Pause rules bind only to a request that stays in flight (Open/Confirmed).
+// Recording a terminal status (e.g. who completed a past ride) is never
+// blocked, mirroring the API rule. Dates are civil strings: serviceDate is the
+// picker's Date turned back into 'YYYY-MM-DD', never the other way round.
+const chosenServiceDate = computed(() => form.value.serviceDate ? civilFromDate(form.value.serviceDate) : null)
+const pauseRuleApplies = computed(() => ['Open', 'Confirmed'].includes(computedStatus.value))
+
 const allVolunteerOptions = computed(() => {
   if (!Array.isArray(villageVolunteers.value)) return []
-  return villageVolunteers.value.map(v => ({
-    label: v.personFullName || v.fullName,
-    value: String(v.personId || v.id)
-  }))
+  const today = todayCivilDateIn(PAUSE_TIME_ZONE)
+  const date = chosenServiceDate.value
+  return villageVolunteers.value.map(v => {
+    const pause = v.pause || null
+    // With no date yet, only an open-ended pause already under way can be
+    // known to apply. A later date that lands in any pause hits pauseConflict.
+    const disabled = pauseRuleApplies.value && !!pause && (date
+      ? pauseCovers(pause, date)
+      : pause.endDate == null && pauseState(pause, today) === 'active')
+    return {
+      label: v.personFullName || v.fullName,
+      value: String(v.personId || v.id),
+      displayName: v.displayName,
+      pause,
+      disabled,
+      pauseLabel: pauseTag(pause, today)
+    }
+  })
+})
+
+// The sentence explaining why the chosen volunteer cannot take the chosen date,
+// or null. On edit it fires only when the volunteer or date was changed, so a
+// request whose volunteer paused later still saves.
+const pauseConflict = computed(() => {
+  const date = chosenServiceDate.value
+  const volunteerId = form.value.volunteerPersonId
+  if (!pauseRuleApplies.value || !date || !volunteerId) return null
+  const option = allVolunteerOptions.value.find(v => v.value === String(volunteerId))
+  if (!option || !pauseCovers(option.pause, date)) return null
+  if (isEdit.value && existingRequest.value) {
+    const unchanged = String(existingRequest.value.volunteerPersonId || '') === String(volunteerId) &&
+      existingRequest.value.serviceDate === date
+    if (unchanged) return null
+  }
+  return pauseSentence(option.displayName || option.label, option.pause, todayCivilDateIn(PAUSE_TIME_ZONE))
 })
 
 const memberFilteredOptions = ref([])
@@ -212,16 +227,104 @@ const selectedVolunteer = ref(null)
 // omits address fields, so fetch the person to obtain home. "Member's home" is a
 // fill convenience only — never stored as SR state.
 const selectedMemberHome = ref(null)
+// The member's home coordinates, used to centre the destination lookup's bias
+// circle. Nothing is persisted — they are geocoded on member-select and held
+// only for the life of the form.
+//
+// The geocode runs while the coordinator is still choosing a service and a
+// date, so it costs the search itself no latency. When it fails, or the member
+// has no usable address, the lookup falls back to a statewide circle.
+const selectedMemberCoords = ref(null)
+// How the geocode above is getting on. The lookup dialog needs to tell three
+// situations apart that a null `selectedMemberCoords` cannot:
+//
+//   'idle'    — no member selected yet.
+//   'pending' — geocode in flight. Treated as optimistically OK: the option
+//               stays selectable, because it almost always succeeds and a
+//               disabled state that flickers for a fraction of a second is
+//               worse than the narrow window where a search fired right now
+//               falls back to statewide.
+//   'ok'      — coordinates are usable.
+//   'failed'  — no address on file, the geocode failed, or it returned
+//               nothing usable. The dialog disables "Near the member" and
+//               says why, rather than offering a choice it cannot honour.
+const memberCoordsStatus = ref('idle')
+const lookupVisible = ref(false)
+// Which destination block the lookup dialog fills. One dialog serves them all,
+// and it is modal, so this can't change while the dialog is open.
+const lookupIndex = ref(0)
+const startLookupVisible = ref(false)
+
+// The selected member's service coordinator notes, from the same fetch as the home
+// address. Rare (a few percent of members) and permission-gated: the `member`
+// projection omits the key entirely unless the caller holds
+// member:read_sc_note, so an unprivileged coordinator simply sees nothing.
+const selectedMemberScNotes = ref('')
+
+// Collapse state for the notes panel. Starts collapsed by customer request: the
+// coordinator sees that notes exist and clicks Show to read them. Per-selection
+// only, so choosing any member collapses again — never persisted, and never
+// left open from a previous member.
+const scNotesCollapsed = ref(true)
+
+// Geocode the member's home to coordinates for the lookup's bias circle. Fire
+// and forget: the result lands in selectedMemberCoords whenever it arrives, and
+// nothing waits on it. A failure leaves the coordinates null, which the API
+// reads as "use the statewide circle".
+//
+// Guarded on the member still being the selected one, so a slow response for a
+// previously-chosen member cannot centre the circle on the wrong home.
+async function loadMemberCoords (personId, home) {
+  // No street or zip is a settled answer, not a pending one: Census cannot
+  // place the member and never will, so the dialog can say so immediately.
+  if (!home?.address || !home?.zip) {
+    memberCoordsStatus.value = 'failed'
+    return
+  }
+  memberCoordsStatus.value = 'pending'
+  try {
+    const { latitude, longitude } = await geocodeTown({
+      street: home.address, city: home.city, state: home.state, zip: home.zip
+    })
+    // A response for a member who is no longer selected must not land: it
+    // would centre the circle on the previous member's home.
+    if (String(form.value.memberPersonId) !== String(personId)) return
+    const usable = typeof latitude === 'number' && typeof longitude === 'number'
+    selectedMemberCoords.value = usable ? { latitude, longitude } : null
+    memberCoordsStatus.value = usable ? 'ok' : 'failed'
+  } catch {
+    if (String(form.value.memberPersonId) !== String(personId)) return
+    selectedMemberCoords.value = null
+    memberCoordsStatus.value = 'failed'
+  }
+}
 
 async function loadMemberHome (personId) {
-  if (!personId) { selectedMemberHome.value = null; return }
+  // Any change of member starts collapsed, including a change to no member.
+  scNotesCollapsed.value = true
+  selectedMemberCoords.value = null
+  memberCoordsStatus.value = 'idle'
+  if (!personId) {
+    selectedMemberHome.value = null
+    selectedMemberScNotes.value = ''
+    return
+  }
   try {
-    const p = await getPerson(String(personId))
+    const p = await getPerson(String(personId), ['member'])
     selectedMemberHome.value = p
       ? { address: p.address || '', city: p.city || '', state: p.state || '', zip: p.zip || '', phone: p.phone || '' }
       : null
+    selectedMemberScNotes.value = (p?.member?.scNotes || '').trim()
+    // Not awaited: the coordinator carries on choosing a service and a date
+    // while this runs, so it adds no latency to the search itself.
+    loadMemberCoords(personId, selectedMemberHome.value)
   } catch {
     selectedMemberHome.value = null
+    selectedMemberScNotes.value = ''
+    // The person fetch failed, so loadMemberCoords never ran and there is no
+    // address to geocode. Settle the status rather than leaving it 'idle',
+    // which the dialog would read as "still coming".
+    memberCoordsStatus.value = 'failed'
   }
 }
 
@@ -241,15 +344,72 @@ function applyMemberHomeToStart () {
   form.value.startPhone = h.phone
 }
 
-function applyMemberHomeToDestination () {
+function applyMemberHomeToDestination (i) {
   const h = selectedMemberHome.value
   if (!h) return
-  form.value.destination = MEMBER_HOME_LABEL
-  form.value.address = h.address
-  form.value.city = h.city
-  form.value.state = h.state
-  form.value.zip = h.zip
-  form.value.phone = h.phone
+  form.value.destinations[i] = {
+    destination: MEMBER_HOME_LABEL,
+    address: h.address,
+    city: h.city,
+    state: h.state,
+    zip: h.zip,
+    phone: h.phone
+  }
+}
+
+// Fill the start leg from a place chosen in the lookup dialog. A ride does not
+// always begin at the member's home — a return trip from a hospital, say.
+//
+// Phone is cleared, not filled: Google's number is behind the Enterprise field
+// mask we deliberately did not buy. Clearing matters because the leg may
+// already hold the member's home phone from "Use member's home" — leaving it
+// would put the member's home number on a hospital, rendered as a tel: link.
+// Replacing a leg replaces all of it, as clearStart/clearDestination do.
+function applyPlaceToStart (place) {
+  if (!place) return
+  form.value.start = place.name
+  form.value.startAddress = place.address
+  form.value.startCity = place.city
+  form.value.startState = place.state
+  form.value.startZip = place.zip
+  form.value.startPhone = ''
+}
+
+function openDestinationLookup (i) {
+  lookupIndex.value = i
+  lookupVisible.value = true
+}
+
+// Fill the block that opened the lookup dialog from the place chosen there.
+// Phone is cleared rather than populated — see applyPlaceToStart.
+function applyPlaceToDestination (place) {
+  if (!place) return
+  form.value.destinations[lookupIndex.value] = {
+    destination: place.name,
+    address: place.address,
+    city: place.city,
+    state: place.state,
+    zip: place.zip,
+    phone: ''
+  }
+}
+
+// Whether a leg currently holds the given member's home, rather than a real
+// destination. Compares the address fields, not the name: the name is the
+// MEMBER_HOME_LABEL constant when filled by the button, but a coordinator may
+// have typed over it, and the address is what actually identifies the place.
+//
+// `home` is the home being replaced — the OUTGOING member's — so this must be
+// called before selectedMemberHome is overwritten.
+function legHoldsHome (leg, home) {
+  if (!home) return false
+  const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
+  // An address alone is enough; city/zip guard against two members on the
+  // same street number in different towns.
+  return same(leg.address, home.address) &&
+    same(leg.city, home.city) &&
+    same(leg.zip, home.zip) &&
+    Boolean((home.address || '').trim())
 }
 
 function clearStart () {
@@ -261,13 +421,16 @@ function clearStart () {
   form.value.startPhone = ''
 }
 
-function clearDestination () {
-  form.value.destination = ''
-  form.value.address = ''
-  form.value.city = ''
-  form.value.state = ''
-  form.value.zip = ''
-  form.value.phone = ''
+function clearDestination (i) {
+  form.value.destinations[i] = emptyDestination()
+}
+
+function addDestination () {
+  form.value.destinations.push(emptyDestination())
+}
+
+function removeDestination (i) {
+  form.value.destinations.splice(i, 1)
 }
 
 const startIsEmpty = computed(() =>
@@ -288,9 +451,41 @@ const filterVolunteers = (event) => {
   )
 }
 
+// Drop location data that belonged to the member being replaced. The address
+// fields are COPIES — applyMemberHomeTo* writes values into the form — so
+// nulling selectedMemberHome does not disturb them, and they would otherwise
+// survive a member change and be submitted against the new member.
+//
+// The Start leg is member-derived by construction (it auto-fills with the
+// member's home), so it always clears. A destination usually is not — it is
+// the doctor's office the coordinator typed or looked up — so a block clears
+// only when it actually holds the outgoing member's home, the "Use member's
+// home" case for a return trip. A cleared block stays on the form, so
+// the coordinator sees what went.
+//
+// Must run BEFORE selectedMemberHome is replaced: it needs the outgoing home
+// to recognise it.
+function clearOutgoingMemberLocations () {
+  const outgoing = selectedMemberHome.value
+  if (!outgoing) return
+  if (legHoldsHome(
+    { address: form.value.startAddress, city: form.value.startCity, zip: form.value.startZip },
+    outgoing
+  )) clearStart()
+  form.value.destinations.forEach((block, i) => {
+    if (legHoldsHome(block, outgoing)) clearDestination(i)
+  })
+}
+
 watch(selectedMember, (val) => {
   // Only update if it's a complete selected object with both label and value
   if (val && typeof val === 'object' && val.label && val.value) {
+    const changingMember = String(val.value) !== String(form.value.memberPersonId || '')
+    // Drop the previous member's address before fetching the new one, so a
+    // stale Start cannot block the refill below — startIsEmpty was false
+    // because the OLD member's address was still sitting in it, which is why
+    // changing member used to leave the first member's home on the form.
+    if (changingMember) clearOutgoingMemberLocations()
     form.value.memberPersonId = String(val.value)
     // Fetch the member's home. Only fill Start here when the service is already
     // a Ride and Start is empty (covers changing the member on an existing Ride);
@@ -300,8 +495,13 @@ watch(selectedMember, (val) => {
       if (isRideService.value && startIsEmpty.value) applyMemberHomeToStart()
     })
   } else {
+    clearOutgoingMemberLocations()
     form.value.memberPersonId = null
     selectedMemberHome.value = null
+    selectedMemberScNotes.value = ''
+    selectedMemberCoords.value = null
+    memberCoordsStatus.value = 'idle'
+    scNotesCollapsed.value = true
   }
 })
 
@@ -318,6 +518,11 @@ watch(() => form.value.villageId, (villageId, oldVillageId) => {
   // Clear member/volunteer when switching from one village to another.
   // Skip on initial population (oldVillageId is empty), so edit-loads keep their values.
   if (oldVillageId && villageId !== oldVillageId) {
+    // Changing village clears the member, so the member's address must go with
+    // it. Done here explicitly rather than leaning on the selectedMember
+    // watcher: that watcher does clear it, but only on the next tick, and the
+    // ordering is not something a later edit should have to know about.
+    clearOutgoingMemberLocations()
     selectedMember.value = null
     selectedVolunteer.value = null
     form.value.memberPersonId = null
@@ -336,7 +541,11 @@ watch(anyVillageVolunteers, () => {
 watch([allMemberOptions, () => form.value.memberPersonId], ([members, memberId]) => {
   if (members.length > 0 && memberId) {
     const matching = members.find(m => m.value === String(memberId))
-    if (matching) {
+    // Identity guard: the selectedMember watcher writes form.memberPersonId,
+    // which re-runs this watcher. Without comparing by value, we would assign a
+    // fresh object here, re-trigger that watcher, and fetch the member twice on
+    // every selection — the second response overwriting the first's state.
+    if (matching && selectedMember.value?.value !== matching.value) {
       selectedMember.value = matching
     }
   }
@@ -355,26 +564,33 @@ const statusOverride = ref(null)
 
 const CLIENT_STATUSES = ['Completed', 'Member cancelled', 'Volunteer cancelled', 'Hub cancelled']
 
+// The five end states. Unmatched is one, but not a CLIENT_STATUS: only the
+// nightly auto-complete event writes it, and the OAS writable enum excludes
+// it. So an Unmatched row keeps its status by sending none (handleSubmit).
+const END_STATES = [...CLIENT_STATUSES, 'Unmatched']
+
 const computedStatus = computed(() => {
   if (statusOverride.value) return statusOverride.value
   // Terminal statuses are asserted by the user through the status droplist and
   // held in form.status; Open/Confirmed remain derived from volunteer presence.
-  if (CLIENT_STATUSES.includes(form.value.status)) return form.value.status
+  if (END_STATES.includes(form.value.status)) return form.value.status
   return form.value.volunteerPersonId ? 'Confirmed' : 'Open'
 })
 
-// The four editable end states. Terminal rows assert their status through the
-// droplist; Open/Confirmed derive it, so they get no droplist.
-const END_STATES = ['Completed', 'Member cancelled', 'Volunteer cancelled', 'Hub cancelled']
-
+// Terminal rows assert their status through the droplist; Open/Confirmed
+// derive it, so they get no droplist.
 const isTerminal = computed(() => END_STATES.includes(existingRequest.value?.status))
 
-// These four are the statuses staff may assert through the droplist.
-// Open/Confirmed are derived from volunteer presence, so they are never
-// offered. Every terminal row gets the same four: staff move a request
-// between end states in either direction, including Completed back to a
-// cancellation reason.
+const isUnmatchedRequest = computed(() => existingRequest.value?.status === 'Unmatched')
+
+// The statuses staff may assert through the droplist. Open/Confirmed are
+// derived from volunteer presence, so they are never offered. Staff move a
+// request between end states in either direction, including Completed back
+// to a cancellation reason. Unmatched is offered only on a row that is
+// already Unmatched, as the "leave it as it is" choice: nothing can be moved
+// to Unmatched.
 const statusOptions = computed(() => [
+  ...(isUnmatchedRequest.value ? ['Unmatched'] : []),
   'Member cancelled', 'Volunteer cancelled', 'Hub cancelled', 'Completed'
 ])
 
@@ -411,12 +627,6 @@ const serviceNameOptions = [
   'Errand: Other'
 ]
 
-const stateOptions = [
-  'RI',
-  'CT',
-  'MA'
-]
-
 // Times are stored as minutes-since-midnight (0..1425) so the Select value
 // always reflects the chosen slot and is trivial to seed/convert.
 const minutesToLabel = (mins) => {
@@ -432,12 +642,14 @@ for (let mins = 0; mins < 24 * 60; mins += 15) {
   timeSlotOptions.push({ label: minutesToLabel(mins), value: mins })
 }
 
-// Each later time field may only select a slot after the field before it, but
-// the field's own current value is always included so an existing/loaded value
-// renders even if it would otherwise be filtered out (e.g. on edit).
-const slotsAfter = (after, current) => {
-  if (after == null) return timeSlotOptions
-  return timeSlotOptions.filter(o => o.value > after || o.value === current)
+// Each later time field may only select a slot after the nearest filled time
+// before it and, for Arrive and Return, before the nearest filled time after
+// it. The field's own current value is always included so an existing/loaded
+// value renders even if it would otherwise be filtered out (e.g. on edit).
+const slotsBetween = (after, before, current) => {
+  if (after == null && before == null) return timeSlotOptions
+  return timeSlotOptions.filter(o =>
+    ((after == null || o.value > after) && (before == null || o.value < before)) || o.value === current)
 }
 
 // The 15-minute grid is a data-entry aid, not a storage constraint: legacy
@@ -459,48 +671,66 @@ const startOptions = computed(() => withCurrentValue([
   ...timeSlotOptions.filter(o => o.value >= START_OF_DAY),
   ...timeSlotOptions.filter(o => o.value < START_OF_DAY)
 ], form.value.startTime))
-const apptOptions = computed(() => withCurrentValue(slotsAfter(form.value.startTime, form.value.apptTime), form.value.apptTime))
-const returnOptions = computed(() => withCurrentValue(slotsAfter(form.value.apptTime, form.value.returnTime), form.value.returnTime))
-const finishOptions = computed(() =>
-  withCurrentValue(
-    slotsAfter(
-      form.value.transportationType === 'Round Trip'
-        ? form.value.returnTime
-        : form.value.startTime,
-      form.value.finishTime
-    ),
-    form.value.finishTime
-  )
-)
+// The time fields in trip order, with the word each one's error message uses.
+// Only Start and Finish are required: a Round Trip's Arrive and Return are
+// optional, so a coordinator can enter "pick up at 10, home by noon" alone.
+const TIME_LABELS = { startTime: 'Start', apptTime: 'Arrive', returnTime: 'Return', finishTime: 'Finish' }
+const timeFieldOrder = computed(() => form.value.transportationType === 'Round Trip'
+  ? ['startTime', 'apptTime', 'returnTime', 'finishTime']
+  : ['startTime', 'finishTime'])
 
-// When an earlier time field changes, it narrows the option list of later
-// fields (see slotsAfter above). If a later field's current value falls
-// outside its new option list, clear it rather than leaving a selected value
-// that's no longer valid. This never writes a new value into another field —
-// only clears ones that became invalid. Clearing the earlier field itself
-// (val == null) also clears its dependent, since slotsAfter(null, ...)
-// otherwise treats "no earlier value" as "nothing is filtered out".
-const clearIfInvalid = (field, upstreamVal, options) => {
-  const val = form.value[field]
-  if (val == null) return
-  if (upstreamVal == null || !options.some(o => o.value === val)) form.value[field] = null
+// The nearest field before (step -1) or after (step 1) this one that holds a
+// time. A blank optional field in between is skipped, not treated as a
+// boundary.
+const nearestFilledField = (field, step) => {
+  const order = timeFieldOrder.value
+  for (let i = order.indexOf(field) + step; i >= 0 && i < order.length; i += step) {
+    if (form.value[order[i]] != null) return order[i]
+  }
+  return null
+}
+const nearestFilledTime = (field, step) => {
+  const other = nearestFilledField(field, step)
+  return other == null ? null : form.value[other]
 }
 
-watch(() => form.value.startTime, (val) => {
-  if (!formLoaded.value) return
-  clearIfInvalid('apptTime', val, apptOptions.value)
-}, { flush: 'sync' })
+// The first time that is not after the nearest filled time before it, as
+// { field, prev }, or null when every filled time is in order. Save's check
+// (timeOutOfOrder below) reads this; the option lists apply the same rule.
+const firstTimeOutOfOrder = () => {
+  for (const field of timeFieldOrder.value.slice(1)) {
+    const prev = nearestFilledField(field, -1)
+    if (form.value[field] != null && prev != null && form.value[field] <= form.value[prev]) return { field, prev }
+  }
+  return null
+}
 
-watch(() => form.value.apptTime, (val) => {
-  if (!formLoaded.value) return
-  clearIfInvalid('returnTime', val, returnOptions.value)
-}, { flush: 'sync' })
+// Finish has no later time to stop at; Start keeps its own list (startOptions)
+// so a coordinator can still move it past the times after it.
+const optionsFor = (field) => withCurrentValue(
+  slotsBetween(nearestFilledTime(field, -1), field === 'finishTime' ? null : nearestFilledTime(field, 1), form.value[field]),
+  form.value[field]
+)
+const apptOptions = computed(() => optionsFor('apptTime'))
+const returnOptions = computed(() => optionsFor('returnTime'))
+const finishOptions = computed(() => optionsFor('finishTime'))
 
-watch([() => form.value.returnTime, () => form.value.startTime, () => form.value.transportationType], ([returnVal, startVal, transportationType]) => {
-  if (!formLoaded.value) return
-  const upstreamVal = transportationType === 'Round Trip' ? returnVal : startVal
-  clearIfInvalid('finishTime', upstreamVal, finishOptions.value)
-}, { flush: 'sync' })
+// When a coordinator changes a time, any later time that is no longer after it
+// is cleared rather than left holding a value its list no longer offers. Only
+// the times after the edited one are checked, and only against the edited
+// value: a stored request that already held times out of order keeps them
+// until Save reports it, instead of an unrelated edit quietly dropping one.
+// A blank field clears nothing, since Arrive and Return are optional.
+const clearLaterTimes = (field, val) => {
+  if (!formLoaded.value || val == null) return
+  const order = timeFieldOrder.value
+  for (const later of order.slice(order.indexOf(field) + 1)) {
+    if (form.value[later] != null && form.value[later] <= val) form.value[later] = null
+  }
+}
+watch(() => form.value.startTime, (val) => clearLaterTimes('startTime', val), { flush: 'sync' })
+watch(() => form.value.apptTime, (val) => clearLaterTimes('apptTime', val), { flush: 'sync' })
+watch(() => form.value.returnTime, (val) => clearLaterTimes('returnTime', val), { flush: 'sync' })
 
 watch(() => form.value.timesFlexible, (flex) => {
   if (!formLoaded.value || !flex) return
@@ -529,6 +759,26 @@ const showLocationFields = computed(() => {
   return !noLocationServices.includes(form.value.serviceName)
 })
 
+// Trimmed, because destinationsForSave trims and the API refuses a nameless
+// destination.
+const hasDestinationName = (block) => !!block.destination?.trim()
+
+// The one destination rule that disables Save, as it always has.
+const rideLacksFirstDestination = computed(() =>
+  isRideService.value && !hasDestinationName(form.value.destinations[0]))
+
+// The full rule, checked by handleSubmit. Every block needs a name except a lone
+// blank one, which means "no destination". Hidden blocks can't be fixed and save
+// as [], so they never fail. Beyond the Ride rule above this stays out of
+// isFormValid, so Save can be clicked and explain itself (see the note above
+// timeOutOfOrder).
+const hasInvalidDestination = computed(() => {
+  if (!showLocationFields.value) return false
+  const blocks = form.value.destinations
+  if (blocks.length === 1 && isBlankDestination(blocks[0]) && !rideLacksFirstDestination.value) return false
+  return !blocks.every(hasDestinationName)
+})
+
 const availableTransportationTypes = computed(() => {
   return isRideService.value ? ['Round Trip', 'One Way'] : ['None']
 })
@@ -542,32 +792,26 @@ const isFormValid = computed(() => {
 
   // Ride-specific requirements
   if (isRideService.value) {
-    if (!f.destination) return false
+    if (rideLacksFirstDestination.value) return false
     if (!['Round Trip', 'One Way'].includes(f.transportationType)) return false
   }
 
   return true
 })
 
-// Same pairwise relationships slotsAfter uses to filter each field's option
-// list, re-checked at submit time by handleSubmit (not gated here in
+// The same nearest-filled-predecessor rule slotsBetween uses to filter each
+// field's option list, re-checked at submit time by handleSubmit (not gated here in
 // isFormValid, since a disabled Save button can't be clicked to explain
-// itself). clearIfInvalid (above) only runs once the form is loaded, so a
+// itself). The clearing watcher (above) only runs once the form is loaded, so a
 // request edited from stored data with an already inconsistent time
 // sequence (e.g. written before this validation existed, or imported) can
 // render without being auto-cleared — this is what handleSubmit catches.
-const timesInOrder = computed(() => {
-  const f = form.value
-  // apptTime/returnTime are Round-Trip-only. Guard on transportationType so a
-  // stale value left over from switching Round Trip -> One Way can't fail a
-  // valid One Way (whose payload nulls them anyway).
-  if (f.transportationType === 'Round Trip') {
-    if (f.apptTime != null && f.startTime != null && f.apptTime <= f.startTime) return false
-    if (f.returnTime != null && f.apptTime != null && f.returnTime <= f.apptTime) return false
-  }
-  const finishAfter = f.transportationType === 'Round Trip' ? f.returnTime : f.startTime
-  if (f.finishTime != null && finishAfter != null && f.finishTime <= finishAfter) return false
-  return true
+// apptTime/returnTime are Round-Trip-only: timeFieldOrder leaves them out of a
+// One Way, so a stale value left over from switching Round Trip -> One Way
+// can't fail a valid One Way (whose payload nulls them anyway).
+const timeOutOfOrder = computed(() => {
+  const bad = firstTimeOutOfOrder()
+  return bad && `${TIME_LABELS[bad.field]} time must be after ${TIME_LABELS[bad.prev]} time`
 })
 
 // After creating a request, clear the form for another entry but keep the
@@ -590,11 +834,7 @@ const resetForNewRequest = () => {
     finishTime: null,
     apptTime: null,
     returnTime: null,
-    state: '',
-    city: '',
-    zip: '',
-    address: '',
-    phone: '',
+    destinations: [emptyDestination()],
     start: '',
     startAddress: '',
     startCity: '',
@@ -602,8 +842,7 @@ const resetForNewRequest = () => {
     startZip: '',
     startPhone: '',
     instructions: '',
-    description: '',
-    destination: ''
+    description: ''
   }
 }
 
@@ -637,6 +876,7 @@ function serverErrorDetail (err) {
 
 const handleSubmit = async (notify = false) => {
   try {
+    if (pauseConflict.value) return
     if (!form.value.villageId) {
       toast.add({ severity: 'error', summary: 'Error', detail: 'Village is required', life: 3000 })
       return
@@ -655,50 +895,58 @@ const handleSubmit = async (notify = false) => {
       return
     }
 
+    if (hasInvalidDestination.value) {
+      toast.add({
+        severity: 'error',
+        summary: 'Error',
+        detail: rideLacksFirstDestination.value ? 'Destination is required for ride services' : 'Each destination needs a name',
+        life: 3000
+      })
+      return
+    }
+
     if (isRideService.value) {
-      if (!form.value.destination) {
-        toast.add({ severity: 'error', summary: 'Error', detail: 'Destination is required for ride services', life: 3000 })
-        return
-      }
       if (!form.value.transportationType || !['Round Trip', 'One Way'].includes(form.value.transportationType)) {
         toast.add({ severity: 'error', summary: 'Error', detail: 'Transportation type is required for ride services', life: 3000 })
         return
       }
 
       if (!form.value.timesFlexible) {
-        const requiredTimes = form.value.transportationType === 'Round Trip'
-          ? [form.value.startTime, form.value.apptTime, form.value.returnTime, form.value.finishTime]
-          : [form.value.startTime, form.value.finishTime]
-        if (requiredTimes.some((t) => t == null)) {
-          toast.add({ severity: 'error', summary: 'Error', detail: `Enter all times for ${form.value.transportationType}, or check "Times flexible"`, life: 3000 })
+        if (form.value.startTime == null || form.value.finishTime == null) {
+          toast.add({ severity: 'error', summary: 'Error', detail: 'Enter Start and Finish times, or check "Times flexible"', life: 3000 })
           return
         }
       }
     }
 
-    if (!form.value.timesFlexible && !timesInOrder.value) {
-      const f = form.value
-      const isRoundTrip = f.transportationType === 'Round Trip'
-      if (isRoundTrip && f.apptTime != null && f.startTime != null && f.apptTime <= f.startTime) {
-        toast.add({ severity: 'error', summary: 'Error', detail: 'Arrival time must be after Start time', life: 3000 })
-      } else if (isRoundTrip && f.returnTime != null && f.apptTime != null && f.returnTime <= f.apptTime) {
-        toast.add({ severity: 'error', summary: 'Error', detail: 'Return time must be after Arrival time', life: 3000 })
-      } else {
-        const finishAfterLabel = f.transportationType === 'Round Trip' ? 'Return' : 'Start'
-        toast.add({ severity: 'error', summary: 'Error', detail: `Finish time must be after ${finishAfterLabel} time`, life: 3000 })
-      }
+    if (!form.value.timesFlexible && timeOutOfOrder.value) {
+      toast.add({ severity: 'error', summary: 'Error', detail: timeOutOfOrder.value, life: 3000 })
       return
     }
 
     // Mirrors API rule 3: a Completed request must credit a volunteer. Checked
     // here rather than in isFormValid so it can explain itself (see the note
-    // above timesInOrder).
+    // above timeOutOfOrder).
     if (computedStatus.value === 'Completed' && !form.value.volunteerPersonId) {
       toast.add({
         severity: 'error',
         summary: 'Error',
         detail: 'A completed request must have a volunteer',
         life: 3000
+      })
+      return
+    }
+
+    // Mirrors API rule 1 on an Unmatched row: a volunteer can only be recorded
+    // as part of completing it. The API's own refusal names the rule but not
+    // the way through, so the form says it here.
+    if (isUnmatchedRequest.value && computedStatus.value !== 'Completed' &&
+        String(form.value.volunteerPersonId || '') !== String(existingRequest.value.volunteerPersonId || '')) {
+      toast.add({
+        severity: 'error',
+        summary: 'Error',
+        detail: 'To record a volunteer on an unmatched request, set its status to Completed',
+        life: 5000
       })
       return
     }
@@ -720,11 +968,7 @@ const handleSubmit = async (notify = false) => {
         ? minutesToTimeString(form.value.apptTime) : null,
       returnTime: (!form.value.timesFlexible && isRideService.value && form.value.transportationType === 'Round Trip')
         ? minutesToTimeString(form.value.returnTime) : null,
-      state: form.value.state || null,
-      city: form.value.city || null,
-      zip: form.value.zip || null,
-      address: form.value.address || null,
-      phone: form.value.phone || null,
+      destinations: showLocationFields.value ? destinationsForSave(form.value.destinations) : [],
       start: form.value.start || null,
       startAddress: form.value.startAddress || null,
       startCity: form.value.startCity || null,
@@ -732,8 +976,7 @@ const handleSubmit = async (notify = false) => {
       startZip: form.value.startZip || null,
       startPhone: form.value.startPhone || null,
       instructions: form.value.instructions || null,
-      description: form.value.description || null,
-      destination: form.value.destination || null
+      description: form.value.description || null
     }
 
     if (isEdit.value) {
@@ -794,7 +1037,7 @@ const handleSubmit = async (notify = false) => {
 // belongs to the act of cancelling (doCancelRequest sends it) — saving an
 // edit to an already-terminal request announces nothing, so Completed and
 // the cancel reasons all get a plain Save. The API refuses Completed and
-// Unmatched outright; this keeps the button honest for the rest.
+// Unmatched outright; END_STATES includes both, so the button stays honest.
 const notifyOnPrimarySave = computed(() => !END_STATES.includes(computedStatus.value))
 
 const primarySaveAction = computed(() => notifyOnPrimarySave.value
@@ -904,6 +1147,7 @@ const openPersonDialog = (personId) => {
                 computedStatus === 'Confirmed' ? 'info'
                 : computedStatus === 'Completed' ? 'success'
                 : computedStatus.includes('cancelled') ? 'danger'
+                : computedStatus === 'Unmatched' ? 'secondary'
                 : 'warn'
               "
             />
@@ -921,8 +1165,6 @@ const openPersonDialog = (personId) => {
 
       <template #content>
         <div v-if="isLoadingRequest && isEdit" class="loading">Loading...</div>
-
-        <div v-else-if="isUnmatched" class="loading">Unmatched requests cannot be edited yet. Redirecting…</div>
 
         <!-- Enter-to-save must match the primary button exactly. Passing the
              method by name would hand handleSubmit the SubmitEvent as its
@@ -992,10 +1234,23 @@ const openPersonDialog = (personId) => {
                   :suggestions="volunteerFilteredOptions"
                   option-label="label"
                   placeholder="Search volunteer"
+                  option-disabled="disabled"
                   :force-selection="true"
                   showClear
                   @complete="filterVolunteers"
-                />
+                >
+                  <template #option="{ option }">
+                    <span class="volunteer-option">
+                      <span>{{ option.label }}</span>
+                      <Tag
+                        v-if="option.pauseLabel"
+                        class="volunteer-pause-badge"
+                        severity="warn"
+                        :value="`⏸ ${option.pauseLabel}`"
+                      />
+                    </span>
+                  </template>
+                </AutoComplete>
                 <Button
                   v-if="form.volunteerPersonId"
                   type="button"
@@ -1008,6 +1263,13 @@ const openPersonDialog = (personId) => {
                   @click="openPersonDialog(form.volunteerPersonId)"
                 />
               </div>
+              <Message
+                v-if="pauseConflict"
+                severity="error"
+                size="small"
+                variant="simple"
+                data-testid="pause-conflict"
+              >{{ pauseConflict }}</Message>
             </div>
           </div>
 
@@ -1023,6 +1285,50 @@ const openPersonDialog = (personId) => {
 
           <!-- Remaining sections, revealed once a member is chosen -->
           <template v-if="form.villageId && form.memberPersonId">
+
+          <!-- Service Coordinator Notes (member.scNotes): rendered ONLY when the
+               member has them. Deliberately
+               not a titled section like Service Notes below — no empty state, no header
+               when absent. Most members have none, so for them the form is unchanged.
+               Amber, not red: the content is operational ("call her daughter", "check
+               for a duplicate first"), never a hazard warning. -->
+          <div
+            v-if="selectedMemberScNotes"
+            class="sc-notes"
+            :class="{ 'is-collapsed': scNotesCollapsed }"
+            data-testid="sc-notes"
+          >
+            <!-- The whole header is the toggle. A chevron, not an X: the panel folds
+                 away rather than being dismissed, and it always comes back on the next
+                 member. Collapsing leaves this bar in place, so the coordinator can
+                 still see that the member has notes. -->
+            <button
+              type="button"
+              class="sc-notes-header"
+              data-testid="sc-notes-toggle"
+              :aria-expanded="!scNotesCollapsed"
+              aria-controls="sc-notes-body"
+              @click="scNotesCollapsed = !scNotesCollapsed"
+            >
+              <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+              <span class="sc-notes-title">Service Coordinator Notes</span>
+              <span class="sc-notes-badge">Confidential</span>
+              <span class="sc-notes-action">
+                {{ scNotesCollapsed ? 'Show' : 'Hide' }}
+                <i
+                  class="pi"
+                  :class="scNotesCollapsed ? 'pi-chevron-down' : 'pi-chevron-up'"
+                  aria-hidden="true"
+                ></i>
+              </span>
+            </button>
+            <div
+              v-show="!scNotesCollapsed"
+              id="sc-notes-body"
+              class="sc-notes-body"
+              data-testid="sc-notes-body"
+            >{{ selectedMemberScNotes }}</div>
+          </div>
 
           <!-- Service Notes: display-only, sourced from the selected member's record -->
           <div style="border-bottom: 2px solid var(--color-border-default); margin-bottom: 0.5rem; padding-bottom: 0.75rem;">
@@ -1160,6 +1466,7 @@ const openPersonDialog = (personId) => {
               <h3 style="margin: 0; font-size: 0.95rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--p-primary-600);">Starting Location</h3>
               <div style="display: flex; gap: 0.5rem;">
                 <Button type="button" class="use-home-btn" size="small" outlined label="Use member's home" :disabled="!selectedMemberHome" @click="applyMemberHomeToStart" />
+                <Button type="button" size="small" outlined icon="pi pi-search" label="Look up…" aria-label="Look up starting location" @click="startLookupVisible = true" />
                 <Button type="button" size="small" text severity="secondary" label="Clear fields" aria-label="Clear start" @click="clearStart" />
               </div>
             </div>
@@ -1229,76 +1536,27 @@ const openPersonDialog = (personId) => {
 
             </template>
 
-            <!-- Destination Section -->
-            <div style="display: flex; align-items: center; gap: 1rem; border-bottom: 2px solid var(--color-border-default); margin-bottom: 0.5rem; padding-bottom: 0.75rem;">
-              <h3 style="margin: 0; font-size: 0.95rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--p-primary-600);">Destination</h3>
-              <div v-if="isRideService" style="display: flex; gap: 0.5rem;">
-                <Button type="button" class="use-home-btn" size="small" outlined label="Use member's home" :disabled="!selectedMemberHome" @click="applyMemberHomeToDestination" />
-                <Button type="button" size="small" text severity="secondary" label="Clear fields" aria-label="Clear destination" @click="clearDestination" />
-              </div>
-            </div>
-
-            <!-- Destination / Address Row -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-              <div>
-                <label style="display: block; font-weight: 500; margin-bottom: 0.5rem;">Destination<span v-if="isRideService" class="req">*</span></label>
-                <InputText
-                  v-model="form.destination"
-                  placeholder="Enter destination"
-                  style="width: 100%;"
-                />
-              </div>
-
-              <div>
-                <label style="display: block; font-weight: 500; margin-bottom: 0.5rem;">Address</label>
-                <InputText
-                  v-model="form.address"
-                  placeholder="Enter address"
-                  style="width: 100%;"
-                />
-              </div>
-            </div>
-
-            <!-- City / State / Zip / Phone Row -->
-            <div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1.5fr; gap: 1rem;">
-              <div>
-                <label style="display: block; font-weight: 500; margin-bottom: 0.5rem;">City</label>
-                <InputText
-                  v-model="form.city"
-                  placeholder="City"
-                  style="width: 100%;"
-                />
-              </div>
-
-              <div>
-                <label style="display: block; font-weight: 500; margin-bottom: 0.5rem;">State</label>
-                <Select
-                  v-model="form.state"
-                  :options="stateOptions.map(s => ({ label: s, value: s }))"
-                  option-label="label"
-                  option-value="value"
-                  placeholder="State"
-                  style="width: 100%;"
-                />
-              </div>
-
-              <div>
-                <label style="display: block; font-weight: 500; margin-bottom: 0.5rem;">Zip</label>
-                <InputText
-                  v-model="form.zip"
-                  placeholder="Zip"
-                  style="width: 100%;"
-                />
-              </div>
-
-              <div>
-                <label style="display: block; font-weight: 500; margin-bottom: 0.5rem;">Phone</label>
-                <InputText
-                  v-model="form.phone"
-                  placeholder="Phone"
-                  style="width: 100%;"
-                />
-              </div>
+            <!-- Destinations. Keyed by position: a block holds no state of its
+                 own, so after a removal each one simply redraws from the list.
+                 The write goes back through form.destinations[i] because a
+                 v-for variable can't be assigned to: replacing `block` would
+                 only change the local name, not the list. -->
+            <DestinationBlock
+              v-for="(block, i) in form.destinations"
+              :key="i"
+              :model-value="block"
+              :index="i"
+              :total="form.destinations.length"
+              :is-ride="isRideService"
+              :home-disabled="!selectedMemberHome"
+              @update:model-value="form.destinations[i] = $event"
+              @remove="removeDestination(i)"
+              @lookup="openDestinationLookup(i)"
+              @use-home="applyMemberHomeToDestination(i)"
+              @clear="clearDestination(i)"
+            />
+            <div>
+              <Button type="button" icon="pi pi-plus" outlined size="small" label="Add another destination" @click="addDestination" />
             </div>
           </template>
 
@@ -1352,7 +1610,7 @@ const openPersonDialog = (personId) => {
                 :label="primarySaveAction.label"
                 :icon="primarySaveAction.icon"
                 :loading="isSubmitting"
-                :disabled="!isFormValid || isSubmitting"
+                :disabled="!isFormValid || isSubmitting || !!pauseConflict"
                 :model="splitButtonModel"
                 @click="handleSubmit(notifyOnPrimarySave)"
               />
@@ -1364,7 +1622,7 @@ const openPersonDialog = (personId) => {
                 :label="primarySaveAction.label"
                 :icon="primarySaveAction.icon"
                 :loading="isSubmitting"
-                :disabled="!isFormValid || isSubmitting"
+                :disabled="!isFormValid || isSubmitting || !!pauseConflict"
                 @click="handleSubmit(notifyOnPrimarySave)"
               />
             </div>
@@ -1376,10 +1634,28 @@ const openPersonDialog = (personId) => {
       v-model:visible="personDialogVisible"
       :person-id="personDialogPersonId"
     />
+    <DestinationLookupDialog
+      v-model:visible="startLookupVisible"
+      leg-label="Starting location"
+      :member-coords="selectedMemberCoords"
+      :member-coords-status="memberCoordsStatus"
+      @select="applyPlaceToStart"
+    />
+    <DestinationLookupDialog
+      v-model:visible="lookupVisible"
+      :member-coords="selectedMemberCoords"
+      :member-coords-status="memberCoordsStatus"
+      @select="applyPlaceToDestination"
+    />
   </div>
 </template>
 
 <style scoped>
+.volunteer-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 .service-request-create-edit {
   padding: 2rem;
   max-width: 1000px;
@@ -1399,6 +1675,130 @@ const openPersonDialog = (personId) => {
 .service-notes-empty {
   color: var(--color-text-dim);
   font-style: italic;
+}
+
+/* Service Coordinator Notes panel. Amber rather than red: the notes are operational
+   heads-ups for the coordinator, not hazard warnings. style.css has amber only as
+   --tag-donor-* (tag-specific), so the two shades are defined locally with an app-dark
+   override. Rendered only when the member actually has notes. */
+.sc-notes {
+  --sc-notes-bg: #fffbeb;
+  --sc-notes-border: #f59e0b;
+  --sc-notes-heading: #92400e;
+  --sc-notes-badge-bg: #92400e;
+  --sc-notes-badge-fg: #fffbeb;
+  background: var(--sc-notes-bg);
+  border: 1px solid var(--sc-notes-border);
+  border-left: 5px solid var(--sc-notes-border);
+  border-radius: 6px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+:root.app-dark .sc-notes {
+  --sc-notes-bg: rgba(245, 158, 11, 0.12);
+  --sc-notes-border: #d97706;
+  --sc-notes-heading: #fbbf24;
+  /* Tailored, not borrowed. The pill stays a *light* object in both themes and
+     only the ground around it flips, so here the fill is amber and the text
+     dark — the reverse of the light theme's dark fill with pale text.
+     Measured against the panel ground (#2e3916, the 12% amber over the app-dark
+     page): fill 4.36:1 so the pill's shape is legible (WCAG 1.4.11 wants 3:1),
+     text on fill 5.96:1. An earlier muted brown (#7c4a12) read fine as text but
+     sat at 1.66:1 against the panel, so the pill barely separated from it —
+     and darkening it further makes that worse, not better, because the panel's
+     own luminance sits in that range. */
+  --sc-notes-badge-bg: #d08c28;
+  --sc-notes-badge-fg: #2b1a05;
+}
+
+/* The header doubles as the collapse toggle, so it is a <button> reset to look
+   like the heading it replaced. Full width keeps the whole bar clickable. */
+.sc-notes-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--sc-notes-heading);
+  margin-bottom: 0.5rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sc-notes-header:focus-visible {
+  outline: 2px solid var(--sc-notes-border);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.sc-notes-title {
+  min-width: 0;
+}
+
+/* "Confidential" as a solid pill rather than more heading text: the word is how
+   to treat the notes, not what they are called, so it reads as a separate
+   object beside the name. A flex sibling of the title, not inline inside it —
+   inline-block would align on the text baseline and sit a pixel or two low
+   against the uppercase heading, whereas the header row's align-items:center
+   centres it exactly. */
+.sc-notes-badge {
+  flex: none;
+  margin-left: 0.6rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--sc-notes-badge-bg);
+  color: var(--sc-notes-badge-fg);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+
+/* "Hide"/"Show" plus chevron. Lowercase against the uppercase title so it reads
+   as a control rather than part of the heading. flex-none + nowrap keep the
+   control intact when the longer title wraps on a narrow screen — the title
+   takes the extra line, the control never splits from its chevron. */
+.sc-notes-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+  /* The title no longer absorbs the row (the badge sits beside it), so the
+     control is pushed to the right edge here. */
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.sc-notes-header:hover .sc-notes-action {
+  text-decoration: underline;
+}
+
+/* Collapsed, the bar is all that remains: drop the body's bottom spacing so it
+   reads as a single slim strip. */
+.sc-notes.is-collapsed .sc-notes-header {
+  margin-bottom: 0;
+}
+
+/* Notes run from one line to several sentences of instructions; never truncate.
+   pre-wrap preserves the line breaks the coordinator typed. */
+.sc-notes-body {
+  white-space: pre-wrap;
+  color: var(--color-text-primary);
+  line-height: 1.5;
 }
 
 .req {

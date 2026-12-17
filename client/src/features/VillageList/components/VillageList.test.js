@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, cleanup } from '@testing-library/vue'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/vue'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import PrimeVue from 'primevue/config'
+import Tooltip from 'primevue/tooltip'
 import VillageList from './VillageList.vue'
 
 const routerPush = vi.hoisted(() => vi.fn())
@@ -24,7 +26,7 @@ const village = (villageId, name, personCounts, srStatusCounts) => ({
   villageId, name, personCounts, srStatusCounts
 })
 
-const renderList = () => render(VillageList)
+const renderList = () => render(VillageList, { global: { plugins: [PrimeVue], directives: { tooltip: Tooltip } } })
 
 beforeEach(() => {
   routerPush.mockClear()
@@ -44,6 +46,25 @@ describe('VillageList', () => {
     expect(screen.getByText('13')).toBeInTheDocument()
     expect(screen.getByText('7')).toBeInTheDocument()
     expect(screen.getByText('17')).toBeInTheDocument()
+  })
+
+  it('explains the total on hover, on village cards and the Hub card', async () => {
+    currentUser.value = { user: {}, hasFederationAccess: true }
+    getVillages.mockResolvedValue([
+      village('1', 'One', { member: 10, volunteer: 4, both: 3 }, { open: 0, confirmed: 0 }),
+      village('2', 'Two', { member: 1, volunteer: 1, both: 0 }, { open: 0, confirmed: 0 })
+    ])
+    renderList()
+
+    for (const [name, total] of [['One', 17], ['Hub', 19]]) {
+      const card = (await screen.findByText(name)).closest('.village-card')
+      const text = `${total} total participants. Someone who is both a member and a volunteer is counted once here.`
+      const badge = card.querySelector('.name-band-total')
+      expect(badge).toHaveAttribute('aria-label', text)
+      await fireEvent.mouseEnter(badge)
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      await fireEvent.mouseLeave(badge)
+    }
   })
 
   it('navigates to the village on click', async () => {
@@ -80,7 +101,7 @@ describe('VillageList', () => {
     await waitFor(() => expect(screen.getByText('No villages found')).toBeInTheDocument())
   })
 
-  describe('Meta Village card', () => {
+  describe('Hub card', () => {
     const twoVillages = [
       village('1', 'One', { member: 4, volunteer: 1, both: 2 }, { open: 3, confirmed: 1 }),
       village('2', 'Two', { member: 3, volunteer: 2, both: 1 }, { open: 4, confirmed: 2 })
@@ -91,10 +112,10 @@ describe('VillageList', () => {
       getVillages.mockResolvedValue(twoVillages)
       renderList()
 
-      await waitFor(() => expect(screen.getByText('Meta Village')).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText('Hub')).toBeInTheDocument())
       // Scope to the Meta card: its figures collide with the per-village ones
       // (village Two's total is also 6), so a document-wide query is ambiguous.
-      const meta = screen.getByText('Meta Village').closest('.village-card')
+      const meta = screen.getByText('Hub').closest('.village-card')
       // members 7+3, volunteers 3+3, total 13; requests 7 open / 3 confirmed.
       expect(meta.querySelector('.name-band-total').textContent).toContain('13')
       const values = [...meta.querySelectorAll('.people-value')].map(e => e.textContent)
@@ -109,7 +130,7 @@ describe('VillageList', () => {
       renderList()
 
       await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument())
-      expect(screen.queryByText('Meta Village')).toBeNull()
+      expect(screen.queryByText('Hub')).toBeNull()
     })
 
     it('stays hidden for a lone village, which is already its own total', async () => {
@@ -118,7 +139,7 @@ describe('VillageList', () => {
       renderList()
 
       await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument())
-      expect(screen.queryByText('Meta Village')).toBeNull()
+      expect(screen.queryByText('Hub')).toBeNull()
     })
   })
 

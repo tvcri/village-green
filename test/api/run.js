@@ -115,7 +115,6 @@ function startApi () {
     VG_API_ADDRESS: config.api.host,
     VG_DEV_RESPONSE_VALIDATION: 'logOnly',
     VG_CLIENT_DISABLED: 'true',
-    VG_DOCS_DISABLED: 'true',
     // Exercise the appdata endpoints even though seeding is direct SQL. The
     // "experimental" label deters ops reliance; it's mature enough for testing.
     VG_EXPERIMENTAL_APPDATA: 'true',
@@ -124,6 +123,8 @@ function startApi () {
     // caps the stall when a handler hits the (absent) Keycloak admin API —
     // e.g. deleteUser — at ~10s instead of 2 minutes per request.
     VG_DEPENDENCY_RETRIES: '2',
+    // The change feed's settle floor would make every feed test wait 5s;
+    // tests stand in for "too young" with a future createdAt instead.
     ...(COVERAGE ? { NODE_V8_COVERAGE: coverageTmp } : {}),
   }
   const child = spawn('node', ['index.js'], { cwd: config.apiSourceDir, env })

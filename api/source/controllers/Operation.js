@@ -1,6 +1,7 @@
 const config = require('../utils/config')
 const OperationService = require(`../service/OperationService`)
 const TownResolutionService = require('../service/TownResolutionService')
+const PlacesService = require('../service/PlacesService')
 const escape = require('../utils/escape')
 const {JSONPath} = require('jsonpath-plus')
 const SmError = require('../utils/error.js')
@@ -164,28 +165,6 @@ module.exports.streamStateSse = function (req, res, next) {
   }
 }
 
-module.exports.getCeDump = async function getCeDump (req, res, next) {
-  try {
-    const ceDumpTime = await OperationService.getCeDump()
-    res.json({ ceDumpTime })
-  }
-  catch(err) {
-    next(err)
-  }
-}
-
-module.exports.ceDumpUpdated = async function ceDumpUpdated (req, res, next) {
-  try {
-    const ceDumpTime = await OperationService.getCeDump()
-    state.ceDumpTime = ceDumpTime
-    state.emit('state-changed', state.currentState, state.currentState, state.dependencyStatus)
-    res.json({ ceDumpTime })
-  }
-  catch(err) {
-    next(err)
-  }
-}
-
 module.exports.getRoles = async function getRoles (req, res, next) {
   try {
     res.json(await OperationService.getRoles())
@@ -195,8 +174,18 @@ module.exports.getRoles = async function getRoles (req, res, next) {
 
 module.exports.geocodeTown = async function geocodeTown (req, res, next) {
   try {
-    const { town } = await TownResolutionService.resolveTown(req.body)
-    res.json({ town })
+    const { town, latitude, longitude } = await TownResolutionService.resolveTown(req.body)
+    res.json({ town, latitude, longitude })
+  }
+  catch (err) {
+    next(err)
+  }
+}
+
+module.exports.searchPlaces = async function searchPlaces (req, res, next) {
+  try {
+    const places = await PlacesService.searchPlaces(req.body)
+    res.json({ places })
   }
   catch (err) {
     next(err)

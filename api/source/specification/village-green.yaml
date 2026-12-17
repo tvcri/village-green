@@ -465,63 +465,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /op/ce-dump:
-    get:
-      tags:
-      - Operation
-      operationId: getCeDump
-      summary: Get the time of the most recent CE dump
-      description: Returns the time of the most recent CE dump in ISO 8601 UTC format
-      responses:
-        '200':
-          description: Time of the most recent CE dump
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CeDump'
-        default:
-          description: unexpected error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-      - oauth:
-        - vg:op:read
-  /op/ce-dump-updated:
-    post:
-      summary: Notify API of CE Dump sync completion
-      description: Updates the API with the CE Dump sync completion timestamp from an external sync service
-      tags:
-      - Operation
-      operationId: ceDumpUpdated
-      security:
-      - webhookBearer: []
-      responses:
-        '200':
-          description: Sync update received
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CeDump'
-        '401':
-          description: Unauthorized - invalid webhook key
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        default:
-          description: unexpected error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /op/analytics/events:
     post:
       tags:
@@ -597,10 +540,13 @@ paths:
     post:
       tags:
       - Operation
-      summary: Resolve the civic town for an address
+      summary: Resolve the civic town and coordinates for an address
       description: 'Asks the US Census geocoder which municipality governs an
-        address. Writes nothing. Returns null when the address cannot be
-        resolved or when candidate matches disagree.
+        address, and where it is. Writes nothing. The town is null when the
+        address cannot be resolved or when candidate matches disagree.
+        Coordinates come from the first match and are returned whenever the
+        address resolves at all, even when the town is refused — they only
+        centre a map-search bias, where a near miss is harmless.
 
         '
       operationId: geocodeTown
@@ -627,16 +573,115 @@ paths:
                   maxLength: 20
       responses:
         '200':
-          description: The resolved town, or null
+          description: The resolved town and coordinates, each null when unresolved
           content:
             application/json:
               schema:
                 type: object
-                required: [town]
+                required: [town, latitude, longitude]
                 properties:
                   town:
                     type: string
                     nullable: true
+                  latitude:
+                    type: number
+                    nullable: true
+                  longitude:
+                    type: number
+                    nullable: true
+        default:
+          description: unexpected error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - oauth:
+        - vg:read
+  /op/places/search:
+    post:
+      tags:
+      - Operation
+      summary: Find places matching a destination name
+      description: 'Asks the Google Places API for places matching free text,
+        optionally narrowed by a town. Returns each match with its address
+        already split into the service-request address fields. Writes
+        nothing. Returns an empty list when nothing matches or the lookup
+        fails.
+
+        '
+      operationId: searchPlaces
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              additionalProperties: false
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                town:
+                  type: string
+                  maxLength: 100
+                state:
+                  type: string
+                  maxLength: 50
+                bias:
+                  description: 'Which geographic bias circle to send. `member`
+                    centres it on the coordinates below, falling back to
+                    `statewide` when they are absent or unusable.
+
+                    '
+                  type: string
+                  enum: [member, statewide]
+                  default: member
+                latitude:
+                  description: 'Bias centre latitude, used only with bias
+                    `member`. Supplied by the client from a geocode of the
+                    member''s home; nothing is persisted.
+
+                    '
+                  type: number
+                  minimum: -90
+                  maximum: 90
+                longitude:
+                  description: Bias centre longitude, used only with bias `member`.
+                  type: number
+                  minimum: -180
+                  maximum: 180
+      responses:
+        '200':
+          description: Matching places, best match first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [places]
+                properties:
+                  places:
+                    type: array
+                    items:
+                      type: object
+                      required: [placeId, name, formattedAddress, address, city, state, zip]
+                      properties:
+                        placeId:
+                          type: string
+                        name:
+                          type: string
+                        formattedAddress:
+                          type: string
+                        address:
+                          type: string
+                        city:
+                          type: string
+                        state:
+                          type: string
+                        zip:
+                          type: string
         default:
           description: unexpected error
           content:
@@ -945,6 +990,23 @@ paths:
                     type: string
                     enum:
                     - invalid
+        '502':
+          description: >-
+            The PIN was correct but the login account could not be created.
+            The PIN is consumed and the request is recorded with outcome
+            account_failed; the caller should contact staff rather than
+            request a new PIN.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - setup_failed
   /enrollment/reset-password:
     post:
       tags:
@@ -1478,6 +1540,14 @@ paths:
           description: Filter by email (contains, case-insensitive)
           schema:
             type: string
+        - name: lglConstituentId
+          in: query
+          description: >-
+            Persons whose donor record carries this LGL constituent ID (exact
+            match; a couple shares one). Requires donor:read.
+          schema:
+            type: string
+            maxLength: 50
         - name: projection
           in: query
           description: >-
@@ -1619,6 +1689,11 @@ paths:
       tags:
       - Volunteer
       operationId: getVolunteers
+      parameters:
+        - name: includeInactive
+          in: query
+          description: Include inactive volunteers. Honoured only for callers holding federation volunteer:read_inactive.
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: List of volunteers
@@ -1715,19 +1790,152 @@ paths:
         default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
       security: [ { oauth: [ vg:volunteer ] } ]
 
-  /communities:
+  /persons/{personId}/donor:
+    put:
+      summary: Record or replace the donor association
+      description: >-
+        Donors come from LGL; this is the write path for the LGL import and
+        integration. There is no UI that writes donors. Requires donor:write.
+      tags: [Donor]
+      operationId: putPersonDonor
+      parameters: [ { $ref: '#/components/parameters/PersonIdPath' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DonorPut' }
+      responses:
+        '200': { description: Person with the donor projection, content: { application/json: { schema: { $ref: '#/components/schemas/Person' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:donor ] } ]
+    delete:
+      summary: Remove the donor association
+      tags: [Donor]
+      operationId: deletePersonDonor
+      parameters: [ { $ref: '#/components/parameters/PersonIdPath' } ]
+      responses:
+        '204': { description: Donor association removed }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:donor ] } ]
+
+  /persons/{personId}/volunteer/pause:
+    put:
+      summary: Pause or replace the pause on an Active volunteer
+      tags: [Volunteer]
+      operationId: putPersonVolunteerPause
+      parameters: [ { $ref: '#/components/parameters/PersonIdPath' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VolunteerPausePut' }
+      responses:
+        '200': { description: The stored pause, content: { application/json: { schema: { $ref: '#/components/schemas/VolunteerPause' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+    delete:
+      summary: Remove a volunteer's pause (idempotent)
+      tags: [Volunteer]
+      operationId: deletePersonVolunteerPause
+      parameters: [ { $ref: '#/components/parameters/PersonIdPath' } ]
+      responses:
+        '204': { description: Pause removed or none existed }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /circles:
     get:
-      summary: List all communities
-      tags: [Community]
-      operationId: getCommunities
+      summary: List all circles
+      tags: [Circle]
+      operationId: getCircles
       responses:
         '200':
-          description: List of communities
+          description: List of circles
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/Community' }
+                items: { $ref: '#/components/schemas/Circle' }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+
+  /genders:
+    get:
+      summary: List gender values
+      tags: [Gender]
+      operationId: getGenders
+      responses:
+        '200':
+          description: List of gender values
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Gender' }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+
+  /ethnicities:
+    get:
+      summary: List ethnicity values
+      tags: [Ethnicity]
+      operationId: getEthnicities
+      responses:
+        '200':
+          description: List of ethnicity values
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Ethnicity' }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+
+  /races:
+    get:
+      summary: List race values
+      tags: [Race]
+      operationId: getRaces
+      responses:
+        '200':
+          description: List of race values
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Race' }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+
+  /contact-methods:
+    get:
+      summary: List contact method values
+      tags: [ContactMethod]
+      operationId: getContactMethods
+      responses:
+        '200':
+          description: List of contact method values
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ContactMethod' }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+
+  /languages:
+    get:
+      summary: List language values
+      tags: [Language]
+      operationId: getLanguages
+      responses:
+        '200':
+          description: List of language values
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Language' }
         default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
       security: [ { oauth: [ vg:person:read ] } ]
 
@@ -1778,6 +1986,261 @@ paths:
                 items: { $ref: '#/components/schemas/VettingType' }
         default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
       security: [ { oauth: [ vg:person:read ] } ]
+
+  /member-drop-reasons:
+    get:
+      summary: List member drop reasons
+      tags: [MemberDropReason]
+      operationId: getMemberDropReasons
+      responses:
+        '200':
+          description: The drop-reason catalog, by name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/MemberDropReason' } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+    post:
+      summary: Add a drop reason to the catalog (drop_reason:admin)
+      tags: [MemberDropReason]
+      operationId: createMemberDropReason
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MemberDropReasonCreate' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/MemberDropReason' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:member ] } ]
+
+  /member-drop-reasons/{memberDropReasonId}:
+    parameters: [ { $ref: '#/components/parameters/MemberDropReasonIdPath' } ]
+    patch:
+      summary: Rename, redescribe or retire a drop reason (drop_reason:admin)
+      tags: [MemberDropReason]
+      operationId: patchMemberDropReason
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MemberDropReasonPatch' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/MemberDropReason' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:member ] } ]
+    delete:
+      summary: Remove a drop reason no member uses (drop_reason:admin); 409 when in use
+      tags: [MemberDropReason]
+      operationId: deleteMemberDropReason
+      responses:
+        '204': { description: Deleted }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:member ] } ]
+
+  /volunteer-drop-reasons:
+    get:
+      summary: List volunteer drop reasons
+      tags: [VolunteerDropReason]
+      operationId: getVolunteerDropReasons
+      responses:
+        '200':
+          description: The drop-reason catalog, by name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/VolunteerDropReason' } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+    post:
+      summary: Add a drop reason to the catalog (drop_reason:admin)
+      tags: [VolunteerDropReason]
+      operationId: createVolunteerDropReason
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/VolunteerDropReasonCreate' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/VolunteerDropReason' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /volunteer-drop-reasons/{volunteerDropReasonId}:
+    parameters: [ { $ref: '#/components/parameters/VolunteerDropReasonIdPath' } ]
+    patch:
+      summary: Rename, redescribe or retire a drop reason (drop_reason:admin)
+      tags: [VolunteerDropReason]
+      operationId: patchVolunteerDropReason
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/VolunteerDropReasonPatch' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/VolunteerDropReason' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+    delete:
+      summary: Remove a drop reason no volunteer uses (drop_reason:admin); 409 when in use
+      tags: [VolunteerDropReason]
+      operationId: deleteVolunteerDropReason
+      responses:
+        '204': { description: Deleted }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /trainings:
+    get:
+      summary: List volunteer trainings
+      tags: [Training]
+      operationId: getTrainings
+      responses:
+        '200':
+          description: The training catalog, by name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Training' } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+    post:
+      summary: Add a training to the catalog (training:admin)
+      tags: [Training]
+      operationId: createTraining
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TrainingCreate' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Training' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /trainings/{trainingId}:
+    parameters: [ { $ref: '#/components/parameters/TrainingIdPath' } ]
+    patch:
+      summary: Rename or redescribe a training (training:admin)
+      tags: [Training]
+      operationId: patchTraining
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TrainingPatch' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Training' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+    delete:
+      summary: Remove a training nobody holds (training:admin); 409 when held
+      tags: [Training]
+      operationId: deleteTraining
+      responses:
+        '204': { description: Deleted }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /trainings/{trainingId}/completions:
+    parameters: [ { $ref: '#/components/parameters/TrainingIdPath' } ]
+    get:
+      summary: Who completed this training, newest first
+      tags: [Training]
+      operationId: getTrainingCompletions
+      responses:
+        '200':
+          description: One row per completion
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/TrainingCompletion' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer:read ] } ]
+    post:
+      summary: Record one completion date for several volunteers, optionally assigning a position
+      tags: [Training]
+      operationId: recordTrainingCompletions
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TrainingCompletionsRecord' } } }
+      responses:
+        '200': { description: What happened per person, content: { application/json: { schema: { $ref: '#/components/schemas/TrainingCompletionsResult' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /trainings/{trainingId}/completions/{volunteerTrainingId}:
+    parameters:
+      - $ref: '#/components/parameters/TrainingIdPath'
+      - name: volunteerTrainingId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/StringIntId' }
+    delete:
+      summary: Remove one completion record
+      tags: [Training]
+      operationId: deleteTrainingCompletion
+      responses:
+        '204': { description: Deleted }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /positions:
+    get:
+      summary: List volunteer positions
+      tags: [Position]
+      operationId: getPositions
+      responses:
+        '200':
+          description: The position catalog, by name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Position' } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:person:read ] } ]
+    post:
+      summary: Add a position to the catalog (position:admin)
+      tags: [Position]
+      operationId: createPosition
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PositionCreate' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Position' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /positions/{positionId}:
+    parameters: [ { $ref: '#/components/parameters/PositionIdPath' } ]
+    patch:
+      summary: Rename, redescribe or rescope a position (position:admin); scope is 409 while held
+      tags: [Position]
+      operationId: patchPosition
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PositionPatch' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Position' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+    delete:
+      summary: Remove a position nobody holds (position:admin); 409 when held
+      tags: [Position]
+      operationId: deletePosition
+      responses:
+        '204': { description: Deleted }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
+
+  /positions/{positionId}/holders:
+    parameters: [ { $ref: '#/components/parameters/PositionIdPath' } ]
+    get:
+      summary: Who holds this position
+      tags: [Position]
+      operationId: getPositionHolders
+      parameters:
+        - name: includeInactive
+          in: query
+          description: Also list inactive holders, whose positions are kept but hidden. Honoured only for callers holding federation volunteer:read_inactive.
+          schema: { type: boolean, default: false }
+      responses:
+        '200': { description: 'Active holders by village or circle, then name. Inactive volunteers keep their positions but are not listed unless includeInactive is honoured.', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PositionHolder' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer:read ] } ]
+    patch:
+      summary: Add and remove holders in one transaction
+      tags: [Position]
+      operationId: patchPositionHolders
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PositionHoldersPatch' } } }
+      responses:
+        '200': { description: The holder list after the change, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PositionHolder' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:volunteer ] } ]
 
   /service-requests:
     get:
@@ -2136,6 +2599,117 @@ paths:
       security:
       - oauth:
         - vg:friends:read
+  /friends/imports:
+    post:
+      summary: Import reports kept before JotForm, all or nothing
+      description: >-
+        A one-off load of Friendly Calls & Visits reports kept in a
+        spreadsheet before JotForm. Every report is inserted, with its
+        members, in one transaction, or none is. Reports are stored as
+        source 'sheet', which the JotForm sync never reads, changes or
+        deletes. Ids are the caller's (up to 12 digits, below JotForm's
+        19-digit ids), so re-sending a batch fails instead of loading it
+        twice. Needs fcv_submission:import.
+      tags: [Friend]
+      operationId: importFriends
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reports]
+              properties:
+                reports:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { $ref: '#/components/schemas/FriendImportReport' }
+      responses:
+        '200':
+          description: Every report was imported
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [imported, ids]
+                properties:
+                  imported: { type: integer }
+                  ids: { type: array, items: { type: string } }
+        '422': { description: 'A report is invalid, already exists, or names a person or village not in Village Green; nothing was imported', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:import ] } ]
+  /metrics:
+    get:
+      summary: Cross-village service metrics over a serviceDate range, scoped to the caller's grants
+      description: >-
+        Returns one cell per village x serviceName. A caller with a
+        federation-scope sr:read sees every village; otherwise the response
+        covers exactly the villages the caller holds sr:read on, and 403s when
+        that set is empty. Terminal statuses only.
+      tags:
+      - Metrics
+      operationId: getMetaMetrics
+      parameters:
+      - $ref: '#/components/parameters/MetricsStartQuery'
+      - $ref: '#/components/parameters/MetricsEndQuery'
+      responses:
+        '200':
+          description: Cross-village metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetaMetrics'
+        default:
+          description: error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - oauth:
+        - vg:village:read
+  /metrics/persons:
+    get:
+      summary: Per-person Completed-request counts over a serviceDate range, scoped to the caller's grants
+      description: >-
+        Lists active members and volunteers, plus inactive ones with at least
+        one Completed request in range. A person's count spans every village
+        in the caller's scope, not only the person's own village. Rows are
+        scoped by person.villageId. Village scope follows getMetaMetrics: a
+        federation-scope sr:read sees every village; otherwise the villages
+        the caller holds sr:read on, and 403 when that set is empty or when
+        villageId names a village outside it.
+      tags:
+      - Metrics
+      operationId: getMetaMetricsPersons
+      parameters:
+      - $ref: '#/components/parameters/MetricsStartQuery'
+      - $ref: '#/components/parameters/MetricsEndQuery'
+      - name: villageId
+        in: query
+        required: false
+        description: Limit rows to persons belonging to this village. Omit for every village in scope.
+        schema:
+          $ref: '#/components/schemas/VillageId'
+      responses:
+        '200':
+          description: Per-person counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetaMetricsPersons'
+        default:
+          description: error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - oauth:
+        - vg:village:read
   /villages:
     get:
       summary: List villages
@@ -2405,7 +2979,7 @@ paths:
         - vg:village:read
   /villages/{villageId}/metrics:
     get:
-      summary: Service-engagement metrics for a village over a serviceDate range
+      summary: Service-request and Friendly Calls & Visits metrics for a village over a date range
       tags:
       - Village
       operationId: getVillageMetrics
@@ -2675,8 +3249,8 @@ paths:
         description: >-
           The population definition — the kind of mailing. birthday-month and
           join-month additionally require the month parameter;
-          printed-newsletter and join-month require role=member. Invalid
-          combinations are rejected with 422.
+          printed-newsletter and join-month require role to be member alone.
+          Invalid combinations are rejected with 422.
         schema:
           type: string
           enum:
@@ -2688,14 +3262,40 @@ paths:
         in: query
         required: true
         description: >-
-          Narrows the audience by who a person is. Must be member when
-          audience is printed-newsletter or join-month (422 otherwise).
+          Who receives a label: any non-empty set of member (active members),
+          volunteer (active volunteers) and donor (living donors). A person
+          matching several gets one label, and one address one envelope.
+          Repeat the parameter for each role (role=member&role=donor); order
+          does not matter. Must be member alone when audience is
+          printed-newsletter or join-month (422 otherwise). donor requires
+          the donor:read permission (403 otherwise) and is accepted only by
+          the roster audience (422 otherwise).
+        style: form
+        explode: true
         schema:
-          type: string
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - member
+            - volunteer
+            - donor
+      - name: lastGiftWithinYears
+        in: query
+        required: false
+        description: >-
+          Keep donors whose last gift is within this many years. Applies only
+          to donors (members and volunteers in the same request are kept
+          whatever their giving), and drops donors with no recorded gift.
+          Omit for any time. Rejected unless role includes donor (422).
+        schema:
+          type: integer
           enum:
-          - member
-          - volunteer
-          - either
+          - 1
+          - 2
+          - 5
       - name: villageId
         in: query
         required: false
@@ -2729,6 +3329,24 @@ paths:
                       properties:
                         name:
                           type: string
+                        salutations:
+                          type: object
+                          description: >-
+                            The names a letter for this envelope greets, in
+                            three forms, for mail-merging letters that match
+                            the labels. Names only (no "Dear", no
+                            punctuation), naming every recipient at the
+                            address.
+                          properties:
+                            firstName:
+                              type: string
+                              description: First names, e.g. "Barbara and Robert"
+                            nickname:
+                              type: string
+                              description: Nicknames where recorded, else first names, e.g. "Barb and Bob"
+                            fullName:
+                              type: string
+                              description: Full names, sharing a common surname, e.g. "Barbara and Robert Miller"
                         street:
                           type: string
                         unit:
@@ -2747,6 +3365,30 @@ paths:
                           type: string
                           nullable: true
                           description: Primary recipient's last name, for client-side sorting
+                        renewal:
+                          type: object
+                          description: >-
+                            Renewal-letter fields, present only for the
+                            join-month audience. joinDate is the earliest
+                            join date of the envelope's recipients.
+                            monthlyDues is the household's monthly dues (a
+                            Secondary's comes from their Primary while the
+                            Primary is an active member); it is null when
+                            none is recorded or the recipients' amounts
+                            differ, and absent without
+                            member:read_financial.
+                          required: [villageName, joinDate]
+                          properties:
+                            villageName:
+                              type: string
+                              nullable: true
+                            joinDate:
+                              type: string
+                              format: date
+                              nullable: true
+                            monthlyDues:
+                              type: number
+                              nullable: true
                   summary:
                     type: object
                     properties:
@@ -2777,8 +3419,826 @@ paths:
       security:
       - oauth:
         - vg:person:read
+  /sync/changes:
+    get:
+      summary: Persons changed after an audit id
+      description: >-
+        The change feed for the vg-sync service (and the later Mailchimp
+        executable, which signs in as the same account). Scans audit_event rows
+        after `after`, in auditId order, up to `limit` rows. The scan stops at
+        the first gap in auditId, a write not committed yet, so the cursor
+        never passes it; once the row after a gap is older than
+        VG_SYNC_CHANGE_GAP_SECONDS (default 60) the gap is taken for a rollback
+        and passed. Reports
+        person, member, volunteer and donor rows, mapped to the person; member,
+        volunteer and donor rows are mapped through their own table, or the
+        audit snapshot when the row is gone. Every scanned row advances
+        `lastAuditId`, including entity types the feed does not report. Field
+        names only: never values, users or timestamps. Ids are returned for
+        persons the caller might not read under the person association rules;
+        only sync:read holders (Sync Service and Admin, both of which read every
+        association) can call it.
+      tags: [Sync]
+      operationId: getSyncChanges
+      parameters:
+        - { name: after, in: query, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+      responses:
+        '200': { description: Changed persons and the new cursor, content: { application/json: { schema: { $ref: '#/components/schemas/SyncChanges' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync:read ] } ]
+  /sync/fields:
+    get:
+      summary: Read the sync's agreed values
+      description: >-
+        The vg-sync memory: per person and field, the value both systems last
+        agreed on. With no personId filter every row is returned.
+      tags: [Sync]
+      operationId: getSyncFields
+      parameters:
+        - name: personId
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/StringIntId' } }
+      responses:
+        '200': { description: Memory rows, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SyncField' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync:read ] } ]
+    put:
+      summary: Upsert a batch of agreed values
+      description: >-
+        Upserts on (personId, field) and sets agreedAt to now. All or nothing.
+        A later item for the same key in one batch wins.
+      tags: [Sync]
+      operationId: putSyncFields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/SyncFieldPut' } }
+      responses:
+        '200':
+          description: Count of items upserted
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: false, required: [upserted], properties: { upserted: { type: integer } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /sync/holds:
+    get:
+      summary: Read the things the sync is leaving alone
+      tags: [Sync]
+      operationId: getSyncHolds
+      parameters:
+        - name: state
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, enum: [open, closed, dismissed] }, default: [open] }
+        - { name: personId, in: query, required: false, schema: { $ref: '#/components/schemas/StringIntId' } }
+        - { name: lglConstituentId, in: query, required: false, schema: { type: string, maxLength: 50 } }
+        - name: projection
+          in: query
+          required: false
+          description: >-
+            persons adds `persons`, the VG people the hold mentions (its person,
+            detail.candidates, the resolution's person; ids not in VG are left
+            out). users adds `users`, the staff who dismissed, resolved or
+            closed it.
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, enum: [persons, users] }, default: [] }
+      responses:
+        '200': { description: Holds, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SyncHold' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync:read ] } ]
+    post:
+      summary: Open a batch of holds
+      description: >-
+        Opens each item, or records it already dismissed (state dismissed, with
+        dismissalKind) for the one-time load of the import's decisions. All or
+        nothing. A second OPEN hold for the same constituent, person, field and
+        reason is a 409 naming the item. Returns the rows in input order.
+      tags: [Sync]
+      operationId: createSyncHolds
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/SyncHoldNew' } }
+      responses:
+        '200': { description: The created holds, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SyncHold' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+    patch:
+      summary: Update a batch of holds
+      description: >-
+        seen moves lastSeenAt to now. state closed (from open) sets closedAt;
+        state open (from dismissed) clears the dismissal. Other transitions are
+        422; reopening onto an existing open hold is 409; an unknown holdId is
+        404. All or nothing. Dismissal has its own endpoint.
+      tags: [Sync]
+      operationId: patchSyncHolds
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/SyncHoldPatch' } }
+      responses:
+        '200':
+          description: Count of holds updated
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: false, required: [updated], properties: { updated: { type: integer } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /sync/holds/{holdId}/dismissal:
+    post:
+      summary: Dismiss one open hold
+      description: >-
+        Records who dismissed it and how. A dismissed field hold reopens when
+        either value changes. A staff-dismissed unlinked donor is never matched
+        again unless staff resolve it. A dismissal loaded from the import's
+        review stays dismissed.
+      tags: [Sync]
+      operationId: createSyncHoldDismissal
+      parameters:
+        - { name: holdId, in: path, required: true, schema: { $ref: '#/components/schemas/StringIntId' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [dismissalKind]
+              properties:
+                dismissalKind: { type: string, enum: [staff, rule] }
+                note: { type: string, maxLength: 500, nullable: true }
+      responses:
+        '200': { description: The dismissed hold, content: { application/json: { schema: { $ref: '#/components/schemas/SyncHold' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /sync/holds/{holdId}/resolution:
+    post:
+      summary: Answer who an unlinked LGL donor is
+      description: >-
+        Staff record that the donor is an existing VG person (kind link, with
+        personId) or someone new (kind create). The sync carries out the latest
+        answer on its next pass and closes the hold; until then the hold stays
+        open and the answer may be replaced. Only a hold with no personId that
+        is open, or dismissed by staff (which reopens it), can be resolved.
+        Which kinds a hold allows depends on its reason. A link is refused for
+        a person who already has a donor record or is already the answer on
+        another open hold.
+      tags: [Sync]
+      operationId: createSyncHoldResolution
+      parameters:
+        - { name: holdId, in: path, required: true, schema: { $ref: '#/components/schemas/StringIntId' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [link, create] }
+                personId: { $ref: '#/components/schemas/StringIntId' }
+                note: { type: string, maxLength: 500, nullable: true }
+      responses:
+        '200': { description: The hold, content: { application/json: { schema: { $ref: '#/components/schemas/SyncHold' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /sync/holds/{holdId}/closure:
+    post:
+      summary: Close a hold a person finished in LGL
+      description: >-
+        Only for the reasons the sync never closes itself (addressee,
+        lgl-incomplete), and only while open. Records who closed it.
+      tags: [Sync]
+      operationId: createSyncHoldClosure
+      parameters:
+        - { name: holdId, in: path, required: true, schema: { $ref: '#/components/schemas/StringIntId' } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { type: string, maxLength: 500, nullable: true }
+      responses:
+        '200': { description: The closed hold, content: { application/json: { schema: { $ref: '#/components/schemas/SyncHold' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /friends/sync/state:
+    get:
+      summary: Where the JotForm sync stands
+      description: >-
+        cursor is the latest of submittedAt and jotformUpdatedAt over every
+        stored report (null when there are none), as YYYY-MM-DD HH:MM:SS with
+        no time zone conversion. count is the number of stored reports.
+      tags: [FcvSync]
+      operationId: getFcvSyncState
+      responses:
+        '200':
+          description: The cursor and the count
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cursor, count]
+                properties:
+                  cursor: { type: string, nullable: true }
+                  count: { type: integer }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync:read ] } ]
+  /friends/sync/submissions:
+    get:
+      summary: Every stored Friendly Calls & Visits report, as the sync keeps it
+      tags: [FcvSync]
+      operationId: getFcvSyncSubmissions
+      responses:
+        '200': { description: Reports, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/FcvSyncSubmission' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync:read ] } ]
+  /friends/sync/submissions/{submissionId}:
+    put:
+      summary: Store a report, replacing the sync's columns
+      description: >-
+        Inserts or updates the report by its JotForm submission id. Only the
+        sync's columns are written; a decision made by staff is never
+        touched, and decision in the body is ignored. A column left out of
+        the body is stored as null.
+      tags: [FcvSync]
+      operationId: putFcvSyncSubmission
+      parameters:
+        - { name: submissionId, in: path, required: true, schema: { $ref: '#/components/schemas/FcvBigId' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FcvSyncSubmissionPut' }
+      responses:
+        '200': { description: The stored report, content: { application/json: { schema: { $ref: '#/components/schemas/FcvSyncSubmission' } } } }
+        '422': { description: A named person or village does not exist (or the body is invalid), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync ] } ]
+    delete:
+      summary: Delete a report JotForm no longer has
+      tags: [FcvSync]
+      operationId: deleteFcvSyncSubmission
+      parameters:
+        - { name: submissionId, in: path, required: true, schema: { $ref: '#/components/schemas/FcvBigId' } }
+      responses:
+        '204': { description: Deleted }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync ] } ]
+  /friends/sync/name-matches:
+    get:
+      summary: The names staff have matched to a person, or told the sync to ignore
+      tags: [FcvSync]
+      operationId: getFcvSyncNameMatches
+      responses:
+        '200':
+          description: Name matches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [role, nameKey, villageId, personId, personIds, ignore]
+                  properties:
+                    role: { type: string }
+                    nameKey: { type: string }
+                    villageId: { $ref: '#/components/schemas/StringIntIdNullable' }
+                    personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+                    personIds:
+                      type: array
+                      description: The members a split names, sorted; [personId] for a single match; [] for an ignore.
+                      items: { $ref: '#/components/schemas/StringIntId' }
+                    ignore: { type: boolean }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync:read ] } ]
+  /friends/sync/holds:
+    get:
+      summary: The reports the JotForm sync is leaving alone
+      description: Newest first. With no state, the open holds.
+      tags: [FcvSync]
+      operationId: getFcvSyncHolds
+      parameters:
+        - { name: state, in: query, required: false, schema: { type: string, enum: [open, closed], default: open } }
+      responses:
+        '200': { description: Holds, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/FcvSyncHold' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync:read ] } ]
+    put:
+      summary: Set the open holds to exactly this list
+      description: >-
+        In one transaction: opens or refreshes each hold (one open hold per
+        subject), then closes every open hold whose subject is not in the
+        body. An empty list closes every open hold.
+      tags: [FcvSync]
+      operationId: putFcvSyncHolds
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, maxItems: 5000, items: { $ref: '#/components/schemas/FcvSyncHoldPut' } }
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [opened, updated, closed]
+                properties:
+                  opened: { type: integer }
+                  updated: { type: integer }
+                  closed: { type: integer }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync ] } ]
+  /friends/sync/holds/{holdId}/resolution:
+    post:
+      summary: Answer a hold
+      description: >-
+        A name hold takes { personId } (match the name to that person),
+        { personIds } (a member name hold only: the name stands for 2 to 10
+        members, each of whom must hold a member record),
+        { ignore: true } (ignore the name, in every report from that village
+        in that role), or { submissionId, ignore } (ignore one of the hold's
+        reports, or with ignore false take that back; the name stays open). A
+        date hold takes { accept: true } or { ignore: true }. The answer is
+        remembered and the hold stays open until the sync carries it out and
+        closes it. A closed hold is a 409; a report that is not one of the
+        hold's is a 422.
+      tags: [FcvSync]
+      operationId: createFcvSyncHoldResolution
+      parameters:
+        - { name: holdId, in: path, required: true, schema: { $ref: '#/components/schemas/StringIntId' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                personId: { $ref: '#/components/schemas/StringIntId' }
+                personIds: { type: array, items: { $ref: '#/components/schemas/StringIntId' } }
+                submissionId: { $ref: '#/components/schemas/FcvBigId' }
+                ignore: { type: boolean }
+                accept: { type: boolean }
+      responses:
+        '200': { description: The hold, content: { application/json: { schema: { $ref: '#/components/schemas/FcvSyncHold' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:friends:sync ] } ]
+  /sync/runs:
+    get:
+      summary: Recent sync runs, newest first
+      tags: [Sync]
+      operationId: getSyncRuns
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, enum: [full, vg-check, lgl-check] } }
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 50 } }
+      responses:
+        '200': { description: Runs, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SyncRun' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync:read ] } ]
+    post:
+      summary: Start a run
+      tags: [Sync]
+      operationId: createSyncRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncRunNew' }
+      responses:
+        '200': { description: The started run, content: { application/json: { schema: { $ref: '#/components/schemas/SyncRun' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /sync/runs/{runId}:
+    patch:
+      summary: Update or finish a running run
+      description: Only a run whose result is still running can be patched (409 otherwise). Setting result finishes the run and sets finishedAt; a patch without result records progress.
+      tags: [Sync]
+      operationId: patchSyncRun
+      parameters:
+        - { name: runId, in: path, required: true, schema: { $ref: '#/components/schemas/StringIntId' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncRunPatch' }
+      responses:
+        '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/SyncRun' } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
+  /sync/log:
+    get:
+      summary: Read the record of writes to LGL, newest first
+      description: >-
+        Writes to VG are in the audit trail; LGL keeps no history of API
+        writes, so this is the only record of what the sync changed in LGL.
+      tags: [Sync]
+      operationId: getSyncLog
+      parameters:
+        - { name: personId, in: query, required: false, schema: { $ref: '#/components/schemas/StringIntId' } }
+        - { name: lglConstituentId, in: query, required: false, schema: { type: string, maxLength: 50 } }
+        - { name: runId, in: query, required: false, schema: { $ref: '#/components/schemas/StringIntId' } }
+        - name: outcome
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, maxLength: 32 } }
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 5000, default: 500 } }
+      responses:
+        '200': { description: Log rows, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SyncLog' } } } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync:read ] } ]
+    post:
+      summary: Append a batch of LGL write records
+      tags: [Sync]
+      operationId: createSyncLog
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/SyncLogNew' } }
+      responses:
+        '200':
+          description: Count of rows appended
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: false, required: [appended], properties: { appended: { type: integer } } }
+        default: { description: error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+      security: [ { oauth: [ vg:sync ] } ]
 components:
   schemas:
+    SyncRunNew:
+      type: object
+      additionalProperties: false
+      required: [kind, switches]
+      properties:
+        kind: { type: string, enum: [full, vg-check, lgl-check] }
+        switches: { type: object, description: 'The run''s write switches, e.g. {"writeVg": true, "writeLgl": false}.' }
+        imageRevision: { type: string, maxLength: 64, nullable: true }
+        policyHash: { type: string, maxLength: 64, nullable: true }
+    SyncRunPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        result: { type: string, enum: [ok, failed], description: Finishes the run. }
+        counts: { type: object }
+        lglCursor: { type: string, format: date-time, nullable: true }
+        vgCursor: { type: integer, minimum: 0, nullable: true }
+        error: { type: string, maxLength: 1000, nullable: true }
+    SyncRun:
+      type: object
+      additionalProperties: false
+      required: [runId, kind, startedAt, finishedAt, result, switches, imageRevision, policyHash, counts, lglCursor, vgCursor, error]
+      properties:
+        runId: { $ref: '#/components/schemas/StringIntId' }
+        kind: { type: string, enum: [full, vg-check, lgl-check] }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        result: { type: string, enum: [running, ok, failed] }
+        switches: { type: object }
+        imageRevision: { type: string, nullable: true }
+        policyHash: { type: string, nullable: true }
+        counts: { type: object, nullable: true }
+        lglCursor: { type: string, format: date-time, nullable: true }
+        vgCursor: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+    SyncLogRequest:
+      type: object
+      additionalProperties: false
+      required: [method, path]
+      description: The LGL call as sent.
+      properties:
+        method: { type: string, maxLength: 10 }
+        path: { type: string, maxLength: 500 }
+        body:
+          description: The request body, any JSON.
+    SyncLogNew:
+      type: object
+      additionalProperties: false
+      required: [lglConstituentId, request, outcome]
+      properties:
+        runId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        lglConstituentId: { type: string, minLength: 1, maxLength: 50 }
+        personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        field: { type: string, maxLength: 32, nullable: true }
+        case: { type: string, maxLength: 32, nullable: true, description: The comparison case that led to the write. }
+        request: { $ref: '#/components/schemas/SyncLogRequest' }
+        lglEntryId: { type: string, maxLength: 50, nullable: true }
+        oldValue:
+          description: LGL's value before the write, any JSON.
+        newValue:
+          description: The value written, any JSON.
+        outcome: { type: string, minLength: 1, maxLength: 32 }
+        responseStatus: { type: integer, nullable: true }
+        note: { type: string, maxLength: 1000, nullable: true }
+    SyncLog:
+      type: object
+      additionalProperties: false
+      required: [logId, runId, loggedAt, lglConstituentId, personId, field, case, request, lglEntryId, oldValue, newValue, outcome, responseStatus, note]
+      properties:
+        logId: { $ref: '#/components/schemas/StringIntId' }
+        runId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        loggedAt: { type: string, format: date-time }
+        lglConstituentId: { type: string }
+        personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        field: { type: string, nullable: true }
+        case: { type: string, nullable: true }
+        request: { $ref: '#/components/schemas/SyncLogRequest' }
+        lglEntryId: { type: string, nullable: true }
+        oldValue:
+          description: Any JSON, or null.
+        newValue:
+          description: Any JSON, or null.
+        outcome: { type: string }
+        responseStatus: { type: integer, nullable: true }
+        note: { type: string, nullable: true }
+    SyncHoldNew:
+      type: object
+      additionalProperties: false
+      required: [lglConstituentId, reason, fingerprint]
+      properties:
+        lglConstituentId: { type: string, minLength: 1, maxLength: 50 }
+        personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        field: { type: string, maxLength: 32, nullable: true }
+        reason: { type: string, minLength: 1, maxLength: 64 }
+        fingerprint: { type: string, minLength: 1, maxLength: 64 }
+        detail:
+          description: Anything a person reviewing the hold should see, any JSON.
+        state: { type: string, enum: [open, dismissed], default: open }
+        dismissalKind: { type: string, enum: [staff, rule, null], nullable: true }
+        note: { type: string, maxLength: 500, nullable: true }
+    SyncHoldPatch:
+      type: object
+      additionalProperties: false
+      required: [holdId]
+      properties:
+        holdId: { $ref: '#/components/schemas/StringIntId' }
+        seen: { type: boolean }
+        fingerprint: { type: string, minLength: 1, maxLength: 64 }
+        detail:
+          description: Replaces the hold's detail, any JSON.
+        state: { type: string, enum: [open, closed] }
+    SyncHold:
+      type: object
+      additionalProperties: false
+      required: [holdId, lglConstituentId, personId, field, reason, detail, fingerprint, state, dismissalKind,
+        firstSeenAt, lastSeenAt, closedAt, dismissedAt, dismissedUserId, note, resolution, resolvedAt,
+        resolvedUserId, closedUserId]
+      properties:
+        holdId: { $ref: '#/components/schemas/StringIntId' }
+        lglConstituentId: { type: string }
+        personId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        field: { type: string, nullable: true }
+        reason: { type: string }
+        detail:
+          description: Any JSON, or null.
+        fingerprint: { type: string }
+        state: { type: string, enum: [open, closed, dismissed] }
+        dismissalKind: { type: string, enum: [staff, rule, null], nullable: true }
+        firstSeenAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time, nullable: true }
+        dismissedAt: { type: string, format: date-time, nullable: true }
+        dismissedUserId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        note: { type: string, nullable: true }
+        resolution:
+          description: >-
+            The staff answer for an unlinked donor ({kind: link, personId} or
+            {kind: create}), or null. Carried out by the sync.
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedUserId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        closedUserId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        persons:
+          description: With projection=persons.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [personId, fullName, displayName, isDonor, town, email]
+            properties:
+              personId: { $ref: '#/components/schemas/StringIntId' }
+              fullName: { type: string }
+              displayName: { type: string }
+              isDonor: { type: boolean }
+              town: { type: string, nullable: true, description: 'Municipality, to tell namesakes apart.' }
+              email: { type: string, nullable: true }
+        users:
+          description: With projection=users.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId, displayName]
+            properties:
+              userId: { $ref: '#/components/schemas/StringIntId' }
+              displayName: { type: string }
+    FcvBigId:
+      description: A JotForm submission id (a 19-digit number), as a string.
+      type: string
+      pattern: ^[0-9]{1,19}$
+    FcvBigIdNullable:
+      description: A JotForm submission id, or null.
+      type: string
+      nullable: true
+      pattern: ^[0-9]{1,19}$
+    FriendImportReport:
+      type: object
+      additionalProperties: false
+      required: [id, villageId, volunteerPersonId, memberPersonIds, visitDate, timeSpentMinutes, contactType, submittedAt]
+      properties:
+        id: { type: string, pattern: '^[1-9][0-9]{0,11}$', description: "The caller's id for the report, up to 12 digits" }
+        villageId: { $ref: '#/components/schemas/StringIntId' }
+        villageName: { type: string, maxLength: 200, nullable: true }
+        volunteerPersonId: { $ref: '#/components/schemas/StringIntId' }
+        rawVolunteerName: { type: string, maxLength: 200, nullable: true }
+        memberPersonIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/StringIntId' }
+        rawMemberName: { type: string, maxLength: 200, nullable: true }
+        visitDate: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$' }
+        timeSpentMinutes: { type: integer, minimum: 0 }
+        contactType: { type: string, maxLength: 50 }
+        activityTypes: { type: array, nullable: true, items: { type: string } }
+        activityOther: { type: string, maxLength: 500, nullable: true }
+        notes: { type: string, nullable: true }
+        submittedAt: { type: string, pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$', description: 'YYYY-MM-DD HH:MM:SS, no time zone' }
+    FcvSyncSubmissionPut:
+      type: object
+      additionalProperties: false
+      required: [submittedAt]
+      properties:
+        id: { $ref: '#/components/schemas/FcvBigId' }
+        submittedAt: { type: string, pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$', description: 'YYYY-MM-DD HH:MM:SS, no time zone' }
+        jotformUpdatedAt: { type: string, nullable: true, pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$', description: 'YYYY-MM-DD HH:MM:SS' }
+        villageId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        villageName: { type: string, maxLength: 200, nullable: true }
+        volunteerFirst: { type: string, maxLength: 100, nullable: true }
+        volunteerLast: { type: string, maxLength: 100, nullable: true }
+        rawVolunteerName: { type: string, maxLength: 200, nullable: true }
+        volunteerEmail: { type: string, maxLength: 254, nullable: true }
+        volunteerPersonId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        volunteerMatch: { type: string, maxLength: 16, nullable: true }
+        memberFirst: { type: string, maxLength: 100, nullable: true }
+        memberLast: { type: string, maxLength: 100, nullable: true }
+        rawMemberName: { type: string, maxLength: 200, nullable: true }
+        memberPersonId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        memberPersonIds:
+          description: The members the report is about, ascending by id. Optional in a PUT, where memberPersonId alone means one member; when both are sent, memberPersonId must be the first.
+          type: array
+          nullable: true
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/StringIntId' }
+        memberMatch: { type: string, maxLength: 16, nullable: true }
+        visitDate: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$', nullable: true }
+        timeSpentMinutes: { type: integer, minimum: 0, nullable: true }
+        contactType: { type: string, maxLength: 50, nullable: true }
+        activityTypes: { type: array, nullable: true, items: { type: string } }
+        activityOther: { type: string, maxLength: 500, nullable: true }
+        notes: { type: string, nullable: true }
+        reportingTag: { type: string, format: date, pattern: '^\d{4}-\d{2}-\d{2}$', nullable: true }
+        held: { type: string, maxLength: 16, nullable: true }
+        decision: { type: string, nullable: true, description: "Staff's decision on the report, accept (its date) or ignore. Ignored in a PUT; staff set it through the resolution endpoint." }
+    FcvSyncSubmission:
+      allOf:
+        - $ref: '#/components/schemas/FcvSyncSubmissionPut'
+        - type: object
+          required: [id, submittedAt, jotformUpdatedAt, villageId, villageName, volunteerFirst, volunteerLast,
+            rawVolunteerName, volunteerEmail, volunteerPersonId, volunteerMatch, memberFirst, memberLast,
+            rawMemberName, memberPersonId, memberPersonIds, memberMatch, visitDate, timeSpentMinutes, contactType, activityTypes,
+            activityOther, notes, reportingTag, held, decision]
+    FcvSyncHoldPut:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [name, date, unreadable] }
+        role: { type: string, enum: [volunteer, member, null], nullable: true }
+        nameKey: { type: string, maxLength: 200, nullable: true }
+        villageId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        rawName: { type: string, maxLength: 200, nullable: true }
+        submissionId: { $ref: '#/components/schemas/FcvBigIdNullable' }
+        detail:
+          description: Any JSON, or null.
+    FcvSyncHold:
+      type: object
+      additionalProperties: false
+      required: [holdId, kind, role, nameKey, villageId, rawName, submissionId, detail, state, firstSeenAt, lastSeenAt, closedAt, persons]
+      properties:
+        holdId: { $ref: '#/components/schemas/StringIntId' }
+        kind: { type: string }
+        role: { type: string, nullable: true }
+        nameKey: { type: string, nullable: true }
+        villageId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        rawName: { type: string, nullable: true }
+        submissionId: { $ref: '#/components/schemas/FcvBigIdNullable' }
+        detail:
+          description: Any JSON, or null.
+        state: { type: string, enum: [open, closed] }
+        firstSeenAt: { type: string }
+        lastSeenAt: { type: string }
+        closedAt: { type: string, nullable: true }
+        persons:
+          description: The people named in detail.candidates, ids not in VG left out.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [personId, displayName, village]
+            properties:
+              personId: { $ref: '#/components/schemas/StringIntId' }
+              displayName: { type: string }
+              village: { type: string, nullable: true }
+    SyncFieldPut:
+      type: object
+      additionalProperties: false
+      required: [personId, field, lglConstituentId, value]
+      properties:
+        personId: { $ref: '#/components/schemas/StringIntId' }
+        field: { type: string, minLength: 1, maxLength: 32 }
+        lglConstituentId: { type: string, minLength: 1, maxLength: 50 }
+        value:
+          description: The agreed value, any JSON (null when both systems are empty).
+        lglEntryId: { type: string, maxLength: 50, nullable: true }
+    SyncField:
+      type: object
+      additionalProperties: false
+      required: [personId, field, lglConstituentId, value, lglEntryId, agreedAt]
+      properties:
+        personId: { $ref: '#/components/schemas/StringIntId' }
+        field: { type: string }
+        lglConstituentId: { type: string }
+        value:
+          description: The agreed value, any JSON.
+        lglEntryId: { type: string, nullable: true }
+        agreedAt: { type: string, format: date-time }
+    SyncChanges:
+      type: object
+      additionalProperties: false
+      required: [lastAuditId, more, persons]
+      properties:
+        lastAuditId:
+          type: integer
+          minimum: 0
+          description: The highest auditId scanned, or `after` when nothing was scanned. Store it as the cursor.
+        more:
+          type: boolean
+          description: True when the scan stopped at `limit` with eligible rows beyond it.
+        persons:
+          type: array
+          items: { $ref: '#/components/schemas/SyncPersonChange' }
+    SyncPersonChange:
+      type: object
+      additionalProperties: false
+      required: [personId, changes]
+      properties:
+        personId: { $ref: '#/components/schemas/StringIntId' }
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [entityType, actions, fields]
+            properties:
+              entityType: { type: string, enum: [person, member, volunteer, donor] }
+              actions:
+                type: array
+                items: { type: string, enum: [create, update, delete] }
+              fields:
+                type: array
+                description: Names of changed fields, from update rows only.
+                items: { type: string }
     ApiClassification:
       type: string
       enum:
@@ -2817,12 +4277,22 @@ components:
         applicationType:
           type: string
           enum: [member, volunteer, unknown]
+        schemaVersion:
+          type: integer
+          minimum: 1
+        extractedAt:
+          type: string
+          format: date-time
         usage:
           type: object
           properties:
+            model: { type: string }
             inputTokens: { type: integer }
             outputTokens: { type: integer }
-            cost: { type: number }
+            cost:
+              type: number
+              nullable: true
+              description: USD; null when the model has no known price
     AppDataFormat:
       type: string
       default: gzip
@@ -2890,15 +4360,100 @@ components:
       properties:
         capabilityId: { $ref: '#/components/schemas/CapabilityId' }
         name: { type: string, maxLength: 100 }
-    CommunityId:
+    CircleId:
       $ref: '#/components/schemas/StringIntId'
-    Community:
+    Circle:
       additionalProperties: false
       type: object
-      required: [ communityId, name ]
+      required: [ circleId, name ]
       properties:
-        communityId: { $ref: '#/components/schemas/CommunityId' }
+        circleId: { $ref: '#/components/schemas/CircleId' }
         name: { type: string, maxLength: 100 }
+    GenderId:
+      $ref: '#/components/schemas/StringIntId'
+    Gender:
+      additionalProperties: false
+      type: object
+      required: [ genderId, name ]
+      properties:
+        genderId: { $ref: '#/components/schemas/GenderId' }
+        name: { type: string, maxLength: 100 }
+    EthnicityId:
+      $ref: '#/components/schemas/StringIntId'
+    Ethnicity:
+      additionalProperties: false
+      type: object
+      required: [ ethnicityId, name ]
+      properties:
+        ethnicityId: { $ref: '#/components/schemas/EthnicityId' }
+        name: { type: string, maxLength: 100 }
+    RaceId:
+      $ref: '#/components/schemas/StringIntId'
+    Race:
+      additionalProperties: false
+      type: object
+      required: [ raceId, name ]
+      properties:
+        raceId: { $ref: '#/components/schemas/RaceId' }
+        name: { type: string, maxLength: 100 }
+    ContactMethodId:
+      $ref: '#/components/schemas/StringIntId'
+    ContactMethod:
+      additionalProperties: false
+      type: object
+      required: [ contactMethodId, name ]
+      properties:
+        contactMethodId: { $ref: '#/components/schemas/ContactMethodId' }
+        name: { type: string, maxLength: 100 }
+    LanguageId:
+      $ref: '#/components/schemas/StringIntId'
+    Language:
+      additionalProperties: false
+      type: object
+      required: [ languageId, name, tag ]
+      properties:
+        languageId: { $ref: '#/components/schemas/LanguageId' }
+        name: { type: string, maxLength: 100 }
+        tag: { type: string, maxLength: 10 }
+    PersonLanguage:
+      additionalProperties: false
+      type: object
+      required: [ languageId, name, tag, isPreferred ]
+      properties:
+        languageId: { $ref: '#/components/schemas/LanguageId' }
+        name: { type: string, maxLength: 100 }
+        tag: { type: string, maxLength: 10 }
+        isPreferred: { type: boolean }
+    PersonLanguagePatch:
+      additionalProperties: false
+      type: object
+      required: [ languageId ]
+      properties:
+        languageId: { $ref: '#/components/schemas/LanguageId' }
+        isPreferred: { type: boolean }
+    PersonContact:
+      additionalProperties: false
+      type: object
+      required: [ contactId, name, isPrimary, sequence ]
+      properties:
+        contactId: { $ref: '#/components/schemas/StringIntId' }
+        name: { type: string, maxLength: 200 }
+        relationship: { type: string, maxLength: 100, nullable: true }
+        phone: { type: string, maxLength: 50, nullable: true }
+        email: { type: string, maxLength: 200, nullable: true }
+        isPrimary: { type: boolean }
+        sequence: { type: integer, minimum: 0, maximum: 127 }
+    PersonContactPatch:
+      additionalProperties: false
+      type: object
+      required: [ name ]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        relationship: { type: string, maxLength: 100, nullable: true }
+        phone: { type: string, maxLength: 50, nullable: true }
+        email: { type: string, maxLength: 200, nullable: true }
+        isPrimary: { type: boolean }
+        sequence: { type: integer, minimum: 0, maximum: 127 }
     DisabilityId:
       $ref: '#/components/schemas/StringIntId'
     Disability:
@@ -2966,15 +4521,6 @@ components:
               type: string
             next:
               type: string
-    CeDump:
-      type: object
-      additionalProperties: false
-      properties:
-        ceDumpTime:
-          type: string
-          format: date-time
-          nullable: true
-          description: Current time in ISO 8601 UTC format
     Error:
       type: object
       properties:
@@ -2996,12 +4542,20 @@ components:
       required:
         - personId
         - fullName
+        - villageId
+        - villageName
       properties:
         personId:
           $ref: '#/components/schemas/PersonId'
         fullName:
           type: string
           maxLength: 200
+        villageId:
+          $ref: '#/components/schemas/VillageId'
+          nullable: true
+        villageName:
+          type: string
+          nullable: true
     FcvPersonUnresolved:
       additionalProperties: false
       type: object
@@ -3010,21 +4564,17 @@ components:
           type: string
           maxLength: 200
           nullable: true
-        fuzzyName:
-          type: string
-          maxLength: 200
-          nullable: true
     FriendSubmission:
       additionalProperties: false
       type: object
       required:
         - friendId
+        - submissionId
         - visitDate
         - timeSpentMinutes
         - contactType
         - activityTypes
         - activityOther
-        - notes
         - submittedAt
         - village
         - volunteer
@@ -3032,6 +4582,9 @@ components:
       properties:
         friendId:
           type: string
+          description: '"<submissionId>:<memberPersonId>", or "<submissionId>" for a report with no member row.'
+        submissionId:
+          $ref: '#/components/schemas/FcvBigId'
         visitDate:
           type: string
           format: date
@@ -3052,6 +4605,10 @@ components:
         notes:
           type: string
           nullable: true
+          description: >-
+            Present only when the caller holds friend:read_note in a village the
+            report involves (its volunteer's or any member's), or at the Hub.
+            Null when no note was written.
         submittedAt:
           type: string
           format: date-time
@@ -3367,8 +4924,53 @@ components:
           type: string
           format: date
           nullable: true
+        circlePreferences:
+          description: Circles this member prefers a volunteer from (member_circle_preference).
+          type: array
+          items: { $ref: '#/components/schemas/Circle' }
+        isAlsoVolunteer:
+          description: >-
+            True when this member is also an active volunteer. Returned by the
+            village member list only, and only to callers who also hold
+            volunteer:read for the village.
+          type: boolean
     MemberId:
       $ref: '#/components/schemas/StringIntId'
+    Donor:
+      description: >-
+        A person's donor association, sourced from LGL. lglConstituentId is
+        shared by persons LGL records as one constituent (a couple).
+      additionalProperties: false
+      type: object
+      required: [donorId, personId, lglConstituentId, lastGiftDate]
+      properties:
+        donorId: { $ref: '#/components/schemas/StringIntId' }
+        personId: { $ref: '#/components/schemas/PersonId' }
+        lglConstituentId: { type: string, maxLength: 50 }
+        lastGiftDate: { type: string, format: date, nullable: true }
+    DonorPut:
+      additionalProperties: false
+      type: object
+      required: [lglConstituentId]
+      properties:
+        lglConstituentId: { type: string, minLength: 1, maxLength: 50 }
+        lastGiftDate: { type: string, format: date, nullable: true }
+    ApplicationEnvelope:
+      description: >-
+        The import wizard's extraction of one application form, as the form
+        said it (coordinator corrections land in ordinary columns).
+        schemaVersion is the version of the extraction's JSON shape, not of
+        the paper form; the form edition the applicant filled in is
+        extraction.application.formDate (YYYY-MM).
+      type: object
+      additionalProperties: false
+      required: [applicationType, schemaVersion, extractedAt, memberIndex, extraction]
+      properties:
+        applicationType: { type: string, enum: [member, volunteer] }
+        schemaVersion: { type: integer, minimum: 1 }
+        extractedAt: { type: string, format: date-time }
+        memberIndex: { type: integer, minimum: 0, maximum: 1, nullable: true }
+        extraction: { type: object, additionalProperties: true }
     MemberPatch:
       additionalProperties: false
       type: object
@@ -3401,15 +5003,20 @@ components:
           format: date
         status:
           type: string
-          maxLength: 50
-          nullable: true
-        dropReason:
-          type: string
-          maxLength: 100
-          nullable: true
+          enum: [Active, Pending, Dropped]
+        dropReasonId:
+          $ref: '#/components/schemas/StringIntIdNullable'
         householdSize:
           type: integer
           nullable: true
+        circlePreferences:
+          type: array
+          items: { $ref: '#/components/schemas/CircleId' }
+          uniqueItems: true
+        duesLevel:
+          type: string
+          nullable: true
+          enum: [Sustaining, Standard, Partially Sponsored, Membership Assistance, null]
         householdDues:
           type: number
           nullable: true
@@ -3420,7 +5027,7 @@ components:
         printedNewsletter:
           type: boolean
           nullable: true
-        confidentialNotes:
+        scNotes:
           type: string
           nullable: true
         statusChangeNotes:
@@ -3428,6 +5035,9 @@ components:
           nullable: true
         miscNotes:
           type: string
+          nullable: true
+        application:
+          $ref: '#/components/schemas/ApplicationEnvelope'
           nullable: true
     MemberPut:
       additionalProperties: false
@@ -3443,21 +5053,32 @@ components:
         secondaryType:   { type: string, maxLength: 50 }
         serviceNotes:    { type: string }
         joinDate:        { type: string, format: date }
-        status:          { type: string, maxLength: 50 }
-        dropReason:      { type: string, maxLength: 100 }
+        status:          { type: string, enum: [Active, Pending, Dropped] }
+        dropReasonId:
+          $ref: '#/components/schemas/StringIntIdNullable'
         householdSize:   { type: integer }
+        circlePreferences:
+          type: array
+          items: { $ref: '#/components/schemas/CircleId' }
+          uniqueItems: true
+        duesLevel:       { type: string, enum: [Sustaining, Standard, Partially Sponsored, Membership Assistance] }
         householdDues:   { type: number }
         quickbooksKey:   { type: string, maxLength: 50 }
         printedNewsletter: { type: boolean }
-        confidentialNotes: { type: string }
+        scNotes: { type: string }
         statusChangeNotes: { type: string }
         miscNotes:         { type: string }
+        application:
+          $ref: '#/components/schemas/ApplicationEnvelope'
+          nullable: true
     MemberDetail:
       additionalProperties: false
       type: object
       required:
       - memberId
       - personId
+      - circlePreferences
+      - secondaryPersons
       properties:
         memberId:
           $ref: '#/components/schemas/MemberId'
@@ -3488,6 +5109,26 @@ components:
           type: string
           maxLength: 50
           nullable: true
+        secondaryPersons:
+          description: >-
+            Members whose primaryPersonId is this person (the reverse of
+            primaryPerson). Subject to the same active-only row gating as the
+            member projection itself.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [personId, fullName, secondaryType]
+            properties:
+              personId:
+                $ref: '#/components/schemas/PersonId'
+              fullName:
+                type: string
+                maxLength: 200
+              secondaryType:
+                type: string
+                maxLength: 50
+                nullable: true
         serviceNotes:
           type: string
           nullable: true
@@ -3501,15 +5142,23 @@ components:
           nullable: true
         status:
           type: string
-          maxLength: 50
-          nullable: true
-        dropReason:
+          enum: [Active, Pending, Dropped]
+        dropReasonId:
+          $ref: '#/components/schemas/StringIntIdNullable'
+        dropReasonName:
           type: string
-          maxLength: 100
           nullable: true
+          readOnly: true
         householdSize:
           type: integer
           nullable: true
+        circlePreferences:
+          type: array
+          items: { $ref: '#/components/schemas/Circle' }
+        duesLevel:
+          type: string
+          nullable: true
+          enum: [Sustaining, Standard, Partially Sponsored, Membership Assistance, null]
         householdDues:
           type: number
           nullable: true
@@ -3520,7 +5169,7 @@ components:
         printedNewsletter:
           type: boolean
           nullable: true
-        confidentialNotes:
+        scNotes:
           type: string
           nullable: true
         statusChangeNotes:
@@ -3534,9 +5183,12 @@ components:
       type: object
       required:
       - personId
+      - deceased
       - fullName
-      - communities
+      - circles
       - disabilities
+      - languages
+      - contacts
       properties:
         personId:
           $ref: '#/components/schemas/PersonId'
@@ -3558,6 +5210,17 @@ components:
         nickname:
           type: string
           maxLength: 100
+          nullable: true
+        suffix:
+          type: string
+          maxLength: 20
+          nullable: true
+        displayName:
+          type: string
+          maxLength: 300
+        pronouns:
+          type: string
+          maxLength: 30
           nullable: true
         street:
           type: string
@@ -3602,6 +5265,48 @@ components:
         birthDate:
           type: string
           format: date
+          nullable: true
+        birthMonth:
+          description: >-
+            Calendar month (1-12) of birthDate, null when it is unknown.
+            Present on full Person responses for callers holding
+            person:read_birth_month or person:read_birth_date for the
+            person's village; omitted otherwise. Not carried by the
+            getPersons summary rows or their detail projection.
+          type: integer
+          minimum: 1
+          maximum: 12
+          nullable: true
+        deceased:
+          type: boolean
+        openServiceRequestCount:
+          description: Open and Confirmed requests the person is on. Returned by getPerson only.
+          type: integer
+          minimum: 0
+        deceasedDate:
+          type: string
+          format: date
+          nullable: true
+        preferredContactMethod:
+          $ref: '#/components/schemas/ContactMethod'
+          nullable: true
+        languages:
+          type: array
+          items: { $ref: '#/components/schemas/PersonLanguage' }
+        contacts:
+          type: array
+          items: { $ref: '#/components/schemas/PersonContact' }
+        gender:
+          $ref: '#/components/schemas/Gender'
+          nullable: true
+        ethnicity:
+          $ref: '#/components/schemas/Ethnicity'
+          nullable: true
+        races:
+          type: array
+          items: { $ref: '#/components/schemas/Race' }
+        isVeteran:
+          type: boolean
           nullable: true
         emergencyContactName:
           type: string
@@ -3638,24 +5343,76 @@ components:
         volunteer:
           $ref: '#/components/schemas/VolunteerDetail'
           nullable: true
-        communities:
+        donor:
+          description: Present only with ?projection=donor and donor:read; null when the person is not a donor.
+          $ref: '#/components/schemas/Donor'
+          nullable: true
+        circles:
           type: array
-          items: { $ref: '#/components/schemas/Community' }
+          items: { $ref: '#/components/schemas/Circle' }
         disabilities:
           type: array
           items: { $ref: '#/components/schemas/PersonDisability' }
+        application:
+          description: Present only with ?projection=application; each key only with its read_application permission.
+          type: object
+          additionalProperties: false
+          properties:
+            member: { $ref: '#/components/schemas/ApplicationEnvelope', nullable: true }
+            volunteer: { $ref: '#/components/schemas/ApplicationEnvelope', nullable: true }
     PersonSummary:
       additionalProperties: false
       type: object
       required:
         - personId
         - fullName
+        - deceased
+        - memberStatus
+        - volunteerStatus
+        - volunteerPause
+        - circles
       properties:
         personId:
           $ref: '#/components/schemas/PersonId'
         fullName:
           type: string
           maxLength: 200
+        deceased:
+          type: boolean
+        memberStatus:
+          # Stored status for read_inactive holders; others see null unless
+          # the role is current (Active and not deceased).
+          type: string
+          nullable: true
+          enum: [Active, Pending, Dropped, null]
+        memberJoinDate:
+          # Omitted without member:read; null whenever memberStatus is null.
+          type: string
+          format: date
+          nullable: true
+        volunteerStatus:
+          type: string
+          nullable: true
+          enum: [Active, Pending, Dropped, null]
+        volunteerPause:
+          $ref: '#/components/schemas/VolunteerPause'
+        donor:
+          # Omitted without donor:read; null for a person who is not a donor.
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [lglConstituentId, lastGiftDate]
+          properties:
+            lglConstituentId: { type: string, maxLength: 50 }
+            lastGiftDate: { type: string, format: date, nullable: true }
+        circles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Circle'
+        isVeteran:
+          # Omitted without person:read_demographics.
+          type: boolean
+          nullable: true
         village:
           # Always an object (built inline via JSON_OBJECT), but a villageless
           # (global) person yields null members — a LEFT JOIN with no village.
@@ -3692,8 +5449,11 @@ components:
       additionalProperties: false
       type: object
       required:
-      - communities
+      - deceased
+      - circles
       - disabilities
+      - languages
+      - contacts
       properties:
         lastName:
           type: string
@@ -3710,6 +5470,17 @@ components:
         nickname:
           type: string
           maxLength: 100
+          nullable: true
+        suffix:
+          type: string
+          maxLength: 20
+          nullable: true
+        displayName:
+          type: string
+          maxLength: 300
+        pronouns:
+          type: string
+          maxLength: 30
           nullable: true
         street:
           type: string
@@ -3743,6 +5514,33 @@ components:
           type: string
           format: date
           nullable: true
+        deceased:
+          type: boolean
+        deceasedDate:
+          type: string
+          format: date
+          nullable: true
+        preferredContactMethod:
+          $ref: '#/components/schemas/ContactMethod'
+          nullable: true
+        languages:
+          type: array
+          items: { $ref: '#/components/schemas/PersonLanguage' }
+        contacts:
+          type: array
+          items: { $ref: '#/components/schemas/PersonContact' }
+        gender:
+          $ref: '#/components/schemas/Gender'
+          nullable: true
+        ethnicity:
+          $ref: '#/components/schemas/Ethnicity'
+          nullable: true
+        races:
+          type: array
+          items: { $ref: '#/components/schemas/Race' }
+        isVeteran:
+          type: boolean
+          nullable: true
         emergencyContactName:
           type: string
           maxLength: 200
@@ -3759,9 +5557,9 @@ components:
           type: string
           maxLength: 200
           nullable: true
-        communities:
+        circles:
           type: array
-          items: { $ref: '#/components/schemas/Community' }
+          items: { $ref: '#/components/schemas/Circle' }
         disabilities:
           type: array
           items: { $ref: '#/components/schemas/PersonDisability' }
@@ -3780,6 +5578,7 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+          nullable: true
         middleInitial:
           type: string
           maxLength: 10
@@ -3828,6 +5627,41 @@ components:
           type: string
           format: date
           nullable: true
+        suffix:
+          type: string
+          maxLength: 20
+          nullable: true
+        pronouns:
+          type: string
+          maxLength: 30
+          nullable: true
+        deceased:
+          type: boolean
+        deceasedDate:
+          type: string
+          format: date
+          nullable: true
+        preferredContactMethodId:
+          $ref: '#/components/schemas/ContactMethodId'
+          nullable: true
+        genderId:
+          $ref: '#/components/schemas/GenderId'
+          nullable: true
+        ethnicityId:
+          $ref: '#/components/schemas/EthnicityId'
+          nullable: true
+        isVeteran:
+          type: boolean
+          nullable: true
+        races:
+          type: array
+          items: { $ref: '#/components/schemas/RaceId' }
+        languages:
+          type: array
+          items: { $ref: '#/components/schemas/PersonLanguagePatch' }
+        contacts:
+          type: array
+          items: { $ref: '#/components/schemas/PersonContactPatch' }
         emergencyContactName:
           type: string
           maxLength: 200
@@ -3847,9 +5681,9 @@ components:
         villageId:
           $ref: '#/components/schemas/VillageId'
           nullable: true
-        communities:
+        circles:
           type: array
-          items: { $ref: '#/components/schemas/CommunityId' }
+          items: { $ref: '#/components/schemas/CircleId' }
         disabilities:
           type: array
           items: { $ref: '#/components/schemas/PersonDisabilityPatch' }
@@ -3858,7 +5692,6 @@ components:
       type: object
       required:
       - lastName
-      - firstName
       properties:
         lastName:
           type: string
@@ -3868,6 +5701,7 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+          nullable: true
         middleInitial:
           type: string
           maxLength: 10
@@ -3905,6 +5739,41 @@ components:
         birthDate:
           type: string
           format: date
+        suffix:
+          type: string
+          maxLength: 20
+          nullable: true
+        pronouns:
+          type: string
+          maxLength: 30
+          nullable: true
+        deceased:
+          type: boolean
+        deceasedDate:
+          type: string
+          format: date
+          nullable: true
+        preferredContactMethodId:
+          $ref: '#/components/schemas/ContactMethodId'
+          nullable: true
+        genderId:
+          $ref: '#/components/schemas/GenderId'
+          nullable: true
+        ethnicityId:
+          $ref: '#/components/schemas/EthnicityId'
+          nullable: true
+        isVeteran:
+          type: boolean
+          nullable: true
+        races:
+          type: array
+          items: { $ref: '#/components/schemas/RaceId' }
+        languages:
+          type: array
+          items: { $ref: '#/components/schemas/PersonLanguagePatch' }
+        contacts:
+          type: array
+          items: { $ref: '#/components/schemas/PersonContactPatch' }
         emergencyContactName:
           type: string
           maxLength: 200
@@ -3920,9 +5789,9 @@ components:
         villageId:
           $ref: '#/components/schemas/VillageId'
           nullable: true
-        communities:
+        circles:
           type: array
-          items: { $ref: '#/components/schemas/CommunityId' }
+          items: { $ref: '#/components/schemas/CircleId' }
         disabilities:
           type: array
           items: { $ref: '#/components/schemas/PersonDisabilityPatch' }
@@ -3951,7 +5820,7 @@ components:
       - volunteer
       - both
     RoleId:
-      maximum: 7
+      maximum: 11
       minimum: 1
       type: integer
     Role:
@@ -4047,6 +5916,7 @@ components:
       required:
       - serviceRequestId
       - villageId
+      - destinations
       properties:
         serviceRequestId:
           $ref: '#/components/schemas/ServiceRequestId'
@@ -4156,24 +6026,10 @@ components:
         start:
           type: string
           nullable: true
-        destination:
-          type: string
-          nullable: true
-        address:
-          type: string
-          nullable: true
-        city:
-          type: string
-          maxLength: 100
-          nullable: true
-        zip:
-          type: string
-          maxLength: 20
-          nullable: true
-        phone:
-          type: string
-          maxLength: 50
-          nullable: true
+        destinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceRequestDestination'
         apptTime:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
@@ -4181,10 +6037,6 @@ components:
         returnTime:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
-          nullable: true
-        state:
-          type: string
-          maxLength: 50
           nullable: true
         startAddress:
           type: string
@@ -4225,6 +6077,28 @@ components:
           nullable: true
           items:
             $ref: '#/components/schemas/ServiceRequestNotificationHistory'
+    ServiceRequestDestination:
+      additionalProperties: false
+      type: object
+      required: [destination, address, city, state, zip, phone]
+      properties:
+        destination: {type: string, nullable: true}
+        address: {type: string, nullable: true}
+        city: {type: string, nullable: true}
+        state: {type: string, nullable: true}
+        zip: {type: string, nullable: true}
+        phone: {type: string, nullable: true}
+    ServiceRequestDestinationInput:
+      additionalProperties: false
+      type: object
+      required: [destination]
+      properties:
+        destination: {type: string, minLength: 1, pattern: '\S'}
+        address: {type: string, nullable: true}
+        city: {type: string, maxLength: 100, nullable: true}
+        state: {type: string, maxLength: 50, nullable: true}
+        zip: {type: string, maxLength: 20, nullable: true}
+        phone: {type: string, maxLength: 50, nullable: true}
     ServiceRequestId:
       $ref: '#/components/schemas/StringIntId'
     ServiceRequestPatch:
@@ -4311,24 +6185,10 @@ components:
         start:
           type: string
           nullable: true
-        destination:
-          type: string
-          nullable: true
-        address:
-          type: string
-          nullable: true
-        city:
-          type: string
-          maxLength: 100
-          nullable: true
-        zip:
-          type: string
-          maxLength: 20
-          nullable: true
-        phone:
-          type: string
-          maxLength: 50
-          nullable: true
+        destinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceRequestDestinationInput'
         apptTime:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
@@ -4336,10 +6196,6 @@ components:
         returnTime:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
-          nullable: true
-        state:
-          type: string
-          maxLength: 50
           nullable: true
         startAddress:
           type: string
@@ -4421,24 +6277,10 @@ components:
         start:
           type: string
           nullable: true
-        destination:
-          type: string
-          nullable: true
-        address:
-          type: string
-          nullable: true
-        city:
-          type: string
-          maxLength: 100
-          nullable: true
-        zip:
-          type: string
-          maxLength: 20
-          nullable: true
-        phone:
-          type: string
-          maxLength: 50
-          nullable: true
+        destinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceRequestDestinationInput'
         apptTime:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
@@ -4446,10 +6288,6 @@ components:
         returnTime:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
-          nullable: true
-        state:
-          type: string
-          maxLength: 50
           nullable: true
         startAddress:
           type: string
@@ -4802,9 +6640,12 @@ components:
               personId:
                 $ref: '#/components/schemas/StringIntId'
               name:
-                description: Tabular display form ("Last, First" fullName)
+                description: Tabular display form ("Last, First, Suffix" fullName)
                 type: string
                 nullable: true
+              displayName:
+                description: Running-text form ("First Last Suffix")
+                type: string
               firstName:
                 type: string
               lastName:
@@ -5007,18 +6848,163 @@ components:
           type: integer
         volunteerCancelled:
           type: integer
+    MetaMetrics:
+      type: object
+      additionalProperties: false
+      required:
+      - range
+      - villages
+      - cells
+      properties:
+        range:
+          type: object
+          additionalProperties: false
+          required:
+          - start
+          - end
+          properties:
+            start:
+              type: string
+              format: date
+            end:
+              type: string
+              format: date
+        villages:
+          type: array
+          description: Every village in the caller's scope, including those with no requests in range.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - villageId
+            - villageName
+            properties:
+              villageId:
+                $ref: '#/components/schemas/VillageId'
+              villageName:
+                $ref: '#/components/schemas/VillageName'
+        cells:
+          type: array
+          description: One entry per village x serviceName having at least one terminal request in range.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - villageId
+            - serviceName
+            - category
+            - byStatus
+            - roundTrips
+            properties:
+              villageId:
+                $ref: '#/components/schemas/VillageId'
+              serviceName:
+                type: string
+                maxLength: 200
+              category:
+                type: string
+                maxLength: 40
+                nullable: true
+              byStatus:
+                $ref: '#/components/schemas/MetricsStatusCounts'
+              roundTrips:
+                $ref: '#/components/schemas/MetricsStatusCounts'
+    MetaMetricsPersons:
+      type: object
+      additionalProperties: false
+      required:
+      - range
+      - members
+      - volunteers
+      properties:
+        range:
+          type: object
+          additionalProperties: false
+          required:
+          - start
+          - end
+          properties:
+            start:
+              type: string
+              format: date
+            end:
+              type: string
+              format: date
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaMetricsMemberCount'
+        volunteers:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaMetricsVolunteerCount'
+    MetaMetricsMemberCount:
+      type: object
+      additionalProperties: false
+      required:
+      - personId
+      - fullName
+      - villageId
+      - status
+      - deceased
+      - count
+      - completedRoundTrips
+      properties:
+        personId:
+          $ref: '#/components/schemas/PersonId'
+        fullName:
+          type: string
+          maxLength: 200
+        villageId:
+          $ref: '#/components/schemas/VillageId'
+        status:
+          type: string
+          enum: [Active, Pending, Dropped]
+        deceased:
+          type: boolean
+        count:
+          type: integer
+        completedRoundTrips:
+          type: integer
+    MetaMetricsVolunteerCount:
+      type: object
+      additionalProperties: false
+      required:
+      - personId
+      - fullName
+      - villageId
+      - status
+      - deceased
+      - count
+      - completedRoundTrips
+      properties:
+        personId:
+          $ref: '#/components/schemas/PersonId'
+        fullName:
+          type: string
+          maxLength: 200
+        villageId:
+          $ref: '#/components/schemas/VillageIdNullable'
+        status:
+          type: string
+          enum: [Active, Pending, Dropped]
+        deceased:
+          type: boolean
+        count:
+          type: integer
+        completedRoundTrips:
+          type: integer
     VillageMetrics:
       type: object
       additionalProperties: false
+      description: >-
+        The service-request fields (totals, byCategory, byServiceType,
+        byMember, byVolunteer) are present only when the caller holds sr:read
+        for the village; friends only with friend:read.
       required:
       - villageId
       - villageName
       - range
-      - totals
-      - byCategory
-      - byServiceType
-      - byMember
-      - byVolunteer
       properties:
         villageId:
           $ref: '#/components/schemas/VillageId'
@@ -5043,14 +7029,14 @@ components:
           required:
           - totalRequests
           - byStatus
-          - completedRoundTrips
+          - roundTrips
           properties:
             totalRequests:
               type: integer
             byStatus:
               $ref: '#/components/schemas/MetricsStatusCounts'
-            completedRoundTrips:
-              type: integer
+            roundTrips:
+              $ref: '#/components/schemas/MetricsStatusCounts'
         byCategory:
           type: array
           items:
@@ -5059,15 +7045,15 @@ components:
             required:
             - category
             - byStatus
-            - completedRoundTrips
+            - roundTrips
             properties:
               category:
                 type: string
                 maxLength: 40
               byStatus:
                 $ref: '#/components/schemas/MetricsStatusCounts'
-              completedRoundTrips:
-                type: integer
+              roundTrips:
+                $ref: '#/components/schemas/MetricsStatusCounts'
         byServiceType:
           type: array
           items:
@@ -5077,7 +7063,7 @@ components:
             - serviceName
             - category
             - byStatus
-            - completedRoundTrips
+            - roundTrips
             properties:
               serviceName:
                 type: string
@@ -5088,16 +7074,164 @@ components:
                 nullable: true
               byStatus:
                 $ref: '#/components/schemas/MetricsStatusCounts'
-              completedRoundTrips:
-                type: integer
+              roundTrips:
+                $ref: '#/components/schemas/MetricsStatusCounts'
         byMember:
           type: array
+          description: >-
+            The village's own members (person.villageId), each with all their
+            Completed requests in range, whichever village the request belongs to.
           items:
             $ref: '#/components/schemas/VillageMetricsPersonCount'
         byVolunteer:
           type: array
+          description: >-
+            The village's own volunteers (person.villageId), each with all their
+            Completed requests in range, including those driven for members of
+            other villages.
           items:
             $ref: '#/components/schemas/VillageMetricsPersonCount'
+        friends:
+          $ref: '#/components/schemas/VillageFriendMetrics'
+    VillageFriendMetrics:
+      type: object
+      additionalProperties: false
+      description: >-
+        Friendly Calls & Visits over the reports involving the village (its
+        volunteer or any of its members has the village), held reports
+        excluded. A Report is one submission, its time counted once; a Contact
+        is one member on one report, carrying the report's full time.
+      required:
+      - totals
+      - byContactType
+      - byActivity
+      - cells
+      - byVolunteer
+      - byMember
+      properties:
+        totals:
+          type: object
+          additionalProperties: false
+          required:
+          - reports
+          - timeSpentMinutes
+          - volunteersActive
+          - membersContacted
+          properties:
+            reports:
+              type: integer
+            timeSpentMinutes:
+              type: integer
+            volunteersActive:
+              type: integer
+            membersContacted:
+              type: integer
+        byContactType:
+          type: array
+          description: Fixed order, zero-filled; partitions the totals.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - contactType
+            - reports
+            - timeSpentMinutes
+            properties:
+              contactType:
+                type: string
+                maxLength: 50
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        byActivity:
+          type: array
+          description: >-
+            Fixed order, zero-filled. A report counts once per activity it
+            lists, so these overlap and may sum past the totals.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - activityType
+            - reports
+            - timeSpentMinutes
+            properties:
+              activityType:
+                type: string
+                maxLength: 50
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        cells:
+          type: array
+          description: Contact type by activity, non-zero cells only.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - contactType
+            - activityType
+            - reports
+            - timeSpentMinutes
+            properties:
+              contactType:
+                type: string
+                maxLength: 50
+              activityType:
+                type: string
+                maxLength: 50
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        byVolunteer:
+          type: array
+          description: >-
+            The village's own volunteers (person.villageId), each with all
+            their reports in range.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - personId
+            - fullName
+            - reports
+            - timeSpentMinutes
+            properties:
+              personId:
+                $ref: '#/components/schemas/PersonId'
+              fullName:
+                type: string
+                maxLength: 200
+              reports:
+                type: integer
+              timeSpentMinutes:
+                type: integer
+        byMember:
+          type: array
+          description: >-
+            The village's own members (person.villageId), each with all their
+            contacts in range.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - personId
+            - fullName
+            - contacts
+            - timeSpentMinutes
+            properties:
+              personId:
+                $ref: '#/components/schemas/PersonId'
+              fullName:
+                type: string
+                maxLength: 200
+              contacts:
+                type: integer
+              timeSpentMinutes:
+                type: integer
     VillageMetricsPersonCount:
       type: object
       additionalProperties: false
@@ -5201,6 +7335,23 @@ components:
         fullName:
           type: string
           maxLength: 200
+        displayName:
+          type: string
+          maxLength: 300
+        status:
+          type: string
+          enum: [Active, Pending, Dropped]
+        pause:
+          $ref: '#/components/schemas/VolunteerPause'
+        deceased:
+          description: Returned by the all-volunteers list only.
+          type: boolean
+        village:
+          type: object
+          nullable: true
+          properties:
+            villageId: { $ref: '#/components/schemas/VillageId' }
+            name: { type: string }
         capabilities:
           type: array
           items:
@@ -5212,6 +7363,12 @@ components:
             properties:
               villageId: { $ref: '#/components/schemas/VillageId' }
               name: { type: string }
+        isAlsoMember:
+          description: >-
+            True when this volunteer is also an active member. Returned by the
+            village volunteer list only, and only to callers who also hold
+            member:read for the village.
+          type: boolean
     VettingTypeId:
       $ref: '#/components/schemas/StringIntId'
     VettingType:
@@ -5221,6 +7378,234 @@ components:
       properties:
         vettingTypeId: { $ref: '#/components/schemas/VettingTypeId' }
         name: { type: string, maxLength: 100 }
+    TrainingId:
+      $ref: '#/components/schemas/StringIntId'
+    CatalogName:
+      type: string
+      minLength: 1
+      maxLength: 100
+    CatalogDescription:
+      type: string
+      maxLength: 255
+      nullable: true
+    Training:
+      additionalProperties: false
+      type: object
+      required: [ trainingId, name, description, holderCount, lastCompletedDate ]
+      properties:
+        trainingId: { $ref: '#/components/schemas/TrainingId' }
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        holderCount: { type: integer, minimum: 0, description: Volunteers holding at least one record of this training }
+        lastCompletedDate: { type: string, format: date, nullable: true, description: Newest dated completion of this training (null when none) }
+    TrainingCreate:
+      additionalProperties: false
+      type: object
+      required: [ name ]
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+    TrainingPatch:
+      additionalProperties: false
+      type: object
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+    MemberDropReasonId:
+      $ref: '#/components/schemas/StringIntId'
+    MemberDropReason:
+      additionalProperties: false
+      type: object
+      required: [ memberDropReasonId, name, description, retired, holderCount ]
+      properties:
+        memberDropReasonId: { $ref: '#/components/schemas/MemberDropReasonId' }
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        retired: { type: boolean, description: Retired reasons stay on existing members but can't be newly chosen }
+        holderCount: { type: integer, minimum: 0, description: Members dropped with this reason }
+    MemberDropReasonCreate:
+      additionalProperties: false
+      type: object
+      required: [ name ]
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        retired: { type: boolean }
+    MemberDropReasonPatch:
+      additionalProperties: false
+      type: object
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        retired: { type: boolean }
+    VolunteerDropReasonId:
+      $ref: '#/components/schemas/StringIntId'
+    VolunteerDropReason:
+      additionalProperties: false
+      type: object
+      required: [ volunteerDropReasonId, name, description, retired, holderCount ]
+      properties:
+        volunteerDropReasonId: { $ref: '#/components/schemas/VolunteerDropReasonId' }
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        retired: { type: boolean, description: Retired reasons stay on existing volunteers but can't be newly chosen }
+        holderCount: { type: integer, minimum: 0, description: Volunteers dropped with this reason }
+    VolunteerDropReasonCreate:
+      additionalProperties: false
+      type: object
+      required: [ name ]
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        retired: { type: boolean }
+    VolunteerDropReasonPatch:
+      additionalProperties: false
+      type: object
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        retired: { type: boolean }
+    PositionId:
+      $ref: '#/components/schemas/StringIntId'
+    PositionScope:
+      type: string
+      enum: [ federation, village, circle ]
+      description: Where the position is held. The UI says "Hub" for federation.
+    Position:
+      additionalProperties: false
+      type: object
+      required: [ positionId, name, description, scope, holderCount, inactiveHolderCount, trainingIds ]
+      properties:
+        positionId: { $ref: '#/components/schemas/PositionId' }
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        scope: { $ref: '#/components/schemas/PositionScope' }
+        holderCount: { type: integer, minimum: 0, description: 'Active volunteers holding this position anywhere, the ones its holders list shows' }
+        inactiveHolderCount: { type: integer, minimum: 0, description: 'Inactive volunteers who keep this position, hidden from its holders list. They still block delete and scope change.' }
+        trainingIds:
+          type: array
+          description: Trainings expected before assignment. Reminders only; never enforced.
+          items: { $ref: '#/components/schemas/TrainingId' }
+    PositionCreate:
+      additionalProperties: false
+      type: object
+      required: [ name, scope ]
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        scope: { $ref: '#/components/schemas/PositionScope' }
+        trainingIds:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/TrainingId' }
+    PositionPatch:
+      additionalProperties: false
+      type: object
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/CatalogName' }
+        description: { $ref: '#/components/schemas/CatalogDescription' }
+        scope: { $ref: '#/components/schemas/PositionScope' }
+        trainingIds:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/TrainingId' }
+    VolunteerPersonRef:
+      additionalProperties: false
+      type: object
+      required: [ personId, fullName, displayName, village, status, deceased ]
+      properties:
+        personId: { $ref: '#/components/schemas/PersonId' }
+        fullName: { type: string }
+        displayName: { type: string }
+        village:
+          type: object
+          nullable: true
+          properties:
+            villageId: { $ref: '#/components/schemas/VillageId' }
+            name: { type: string }
+        status: { type: string, enum: [Active, Pending, Dropped] }
+        deceased: { type: boolean }
+    TrainingCompletion:
+      additionalProperties: false
+      type: object
+      required: [ volunteerTrainingId, completedDate, notes, person ]
+      properties:
+        volunteerTrainingId: { $ref: '#/components/schemas/StringIntId' }
+        completedDate: { type: string, format: date, nullable: true }
+        notes: { type: string, nullable: true }
+        person: { $ref: '#/components/schemas/VolunteerPersonRef' }
+    TrainingCompletionsRecord:
+      additionalProperties: false
+      type: object
+      required: [ completedDate, personIds ]
+      properties:
+        completedDate: { type: string, format: date }
+        notes: { type: string, nullable: true }
+        personIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/PersonId' }
+        positionId:
+          allOf: [ { $ref: '#/components/schemas/StringIntIdNullable' } ]
+    TrainingCompletionsResult:
+      additionalProperties: false
+      type: object
+      required: [ recorded, skipped, assigned, notAssigned ]
+      properties:
+        recorded: { type: array, items: { $ref: '#/components/schemas/PersonId' } }
+        skipped: { type: array, items: { $ref: '#/components/schemas/PersonId' } }
+        assigned: { type: array, items: { $ref: '#/components/schemas/PersonId' } }
+        notAssigned:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ personId, reason ]
+            properties:
+              personId: { $ref: '#/components/schemas/PersonId' }
+              reason: { type: string, enum: [ alreadyHolds, noHomeVillage ] }
+    PositionHolder:
+      additionalProperties: false
+      type: object
+      required: [ volunteerPositionId, village, circle, person ]
+      properties:
+        volunteerPositionId: { $ref: '#/components/schemas/StringIntId' }
+        village:
+          type: object
+          nullable: true
+          properties:
+            villageId: { $ref: '#/components/schemas/VillageId' }
+            name: { type: string }
+        circle:
+          type: object
+          nullable: true
+          properties:
+            circleId: { $ref: '#/components/schemas/CircleId' }
+            name: { type: string }
+        person: { $ref: '#/components/schemas/VolunteerPersonRef' }
+    PositionHoldersPatch:
+      additionalProperties: false
+      type: object
+      minProperties: 1
+      properties:
+        add:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ personId ]
+            properties:
+              personId: { $ref: '#/components/schemas/PersonId' }
+              villageId: { $ref: '#/components/schemas/VillageIdNullable' }
+              circleId: { $ref: '#/components/schemas/StringIntIdNullable' }
+        remove:
+          type: array
+          items: { $ref: '#/components/schemas/StringIntId' }
     VolunteerVettingInput:
       additionalProperties: false
       type: object
@@ -5236,6 +7621,52 @@ components:
           type: string
           format: date
           nullable: true
+        additionalData:
+          type: string
+          maxLength: 100
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+    VolunteerTrainingInput:
+      additionalProperties: false
+      type: object
+      required: [ trainingId ]
+      properties:
+        trainingId: { $ref: '#/components/schemas/TrainingId' }
+        completedDate:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+    VolunteerPositionInput:
+      additionalProperties: false
+      type: object
+      required: [ positionId ]
+      properties:
+        positionId: { $ref: '#/components/schemas/PositionId' }
+        villageId: { $ref: '#/components/schemas/VillageIdNullable' }
+        circleId: { $ref: '#/components/schemas/StringIntIdNullable' }
+    VolunteerPause:
+      description: A volunteer's pause rule; null when not paused.
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [startDate, endDate, scope]
+      properties:
+        startDate: { type: string, format: date, nullable: true }
+        endDate: { type: string, format: date, nullable: true }
+        scope: { type: string, enum: [all, window] }
+    VolunteerPausePut:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate, scope]
+      properties:
+        startDate: { type: string, format: date, nullable: true, description: 'null stores today (Eastern civil date).' }
+        endDate: { type: string, format: date, nullable: true }
+        scope: { type: string, enum: [all, window] }
     VolunteerDetail:
       additionalProperties: false
       type: object
@@ -5254,9 +7685,20 @@ components:
         notes:
           type: string
           nullable: true
-        active:
-          type: boolean
+        status:
+          type: string
+          enum: [Active, Pending, Dropped]
+        dropReasonId:
+          $ref: '#/components/schemas/StringIntIdNullable'
+        dropReasonName:
+          type: string
           nullable: true
+          readOnly: true
+        statusChangeNotes:
+          type: string
+          nullable: true
+        pause:
+          $ref: '#/components/schemas/VolunteerPause'
         capabilities:
           type: array
           items:
@@ -5286,6 +7728,48 @@ components:
                 type: string
                 format: date
                 nullable: true
+              additionalData:
+                type: string
+                maxLength: 100
+                nullable: true
+              notes:
+                type: string
+                nullable: true
+        trainings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ volunteerTrainingId, trainingId, name, completedDate, notes ]
+            properties:
+              volunteerTrainingId: { $ref: '#/components/schemas/StringIntId' }
+              trainingId: { $ref: '#/components/schemas/TrainingId' }
+              name: { type: string, maxLength: 100 }
+              completedDate: { type: string, format: date, nullable: true }
+              notes: { type: string, nullable: true }
+        positions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ volunteerPositionId, positionId, name, scope, village, circle ]
+            properties:
+              volunteerPositionId: { $ref: '#/components/schemas/StringIntId' }
+              positionId: { $ref: '#/components/schemas/PositionId' }
+              name: { type: string, maxLength: 100 }
+              scope: { $ref: '#/components/schemas/PositionScope' }
+              village:
+                type: object
+                nullable: true
+                properties:
+                  villageId: { $ref: '#/components/schemas/VillageId' }
+                  name: { type: string }
+              circle:
+                type: object
+                nullable: true
+                properties:
+                  circleId: { $ref: '#/components/schemas/CircleId' }
+                  name: { type: string }
     VolunteerId:
       $ref: '#/components/schemas/StringIntId'
     VolunteerPut:
@@ -5299,8 +7783,13 @@ components:
         notes:
           type: string
           nullable: true
-        active:
-          type: boolean
+        status:
+          type: string
+          enum: [Active, Pending, Dropped]
+        dropReasonId:
+          $ref: '#/components/schemas/StringIntIdNullable'
+        statusChangeNotes:
+          type: string
           nullable: true
         capabilityIds:
           type: array
@@ -5311,6 +7800,15 @@ components:
         vettings:
           type: array
           items: { $ref: '#/components/schemas/VolunteerVettingInput' }
+        trainings:
+          type: array
+          items: { $ref: '#/components/schemas/VolunteerTrainingInput' }
+        positions:
+          type: array
+          items: { $ref: '#/components/schemas/VolunteerPositionInput' }
+        application:
+          $ref: '#/components/schemas/ApplicationEnvelope'
+          nullable: true
     VolunteerPatch:
       additionalProperties: false
       type: object
@@ -5323,8 +7821,13 @@ components:
         notes:
           type: string
           nullable: true
-        active:
-          type: boolean
+        status:
+          type: string
+          enum: [Active, Pending, Dropped]
+        dropReasonId:
+          $ref: '#/components/schemas/StringIntIdNullable'
+        statusChangeNotes:
+          type: string
           nullable: true
         capabilityIds:
           type: array
@@ -5335,13 +7838,26 @@ components:
         vettings:
           type: array
           items: { $ref: '#/components/schemas/VolunteerVettingInput' }
+        trainings:
+          type: array
+          items: { $ref: '#/components/schemas/VolunteerTrainingInput' }
+        positions:
+          type: array
+          items: { $ref: '#/components/schemas/VolunteerPositionInput' }
+        application:
+          $ref: '#/components/schemas/ApplicationEnvelope'
+          nullable: true
     VolunteerMemberContact:
       nullable: true
       additionalProperties: false
       type: object
       properties:
         fullName:
-          description: Tabular display form ("Last, First")
+          description: Tabular display form ("Last, First, Suffix")
+          type: string
+          nullable: true
+        displayName:
+          description: Running-text form ("First Last Suffix")
           type: string
           nullable: true
         firstName:
@@ -5444,6 +7960,12 @@ components:
         instructions:
           type: string
           nullable: true
+        memberServiceNotes:
+          description: >-
+            The member's standing service notes. Present on Open requests
+            too; the request emails already send them to every volunteer.
+          type: string
+          nullable: true
         transportationType:
           type: string
           nullable: true
@@ -5472,24 +7994,10 @@ components:
           type: string
           pattern: '^\d{2}:\d{2}:\d{2}$'
           nullable: true
-        destination:
-          type: string
-          nullable: true
-        address:
-          type: string
-          nullable: true
-        city:
-          type: string
-          nullable: true
-        state:
-          type: string
-          nullable: true
-        zip:
-          type: string
-          nullable: true
-        phone:
-          type: string
-          nullable: true
+        destinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceRequestDestination'
         member:
           $ref: '#/components/schemas/VolunteerMemberContact'
         emergencyContact:
@@ -5503,6 +8011,7 @@ components:
       - serviceRequestId
       - villageId
       - status
+      - destinations
     WebPreferences:
       type: object
       properties:
@@ -5735,6 +8244,30 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/PersonId'
+    MemberDropReasonIdPath:
+      name: memberDropReasonId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/MemberDropReasonId'
+    VolunteerDropReasonIdPath:
+      name: volunteerDropReasonId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/VolunteerDropReasonId'
+    TrainingIdPath:
+      name: trainingId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/TrainingId'
+    PositionIdPath:
+      name: positionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/PositionId'
     PersonProjectionQuery:
       name: projection
       in: query
@@ -5748,6 +8281,8 @@ components:
           enum:
           - member
           - volunteer
+          - application
+          - donor
     RunSequenceQuery:
       name: after-seq
       in: query
@@ -5946,7 +8481,3 @@ components:
     oauth:
       type: openIdConnect
       openIdConnectUrl: http://localhost:8080/realms/village-green/.well-known/openid-configuration
-    webhookBearer:
-      type: http
-      scheme: bearer
-      description: "Webhook API key for CE Dump sync updates"
