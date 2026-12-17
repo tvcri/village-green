@@ -4,13 +4,13 @@
 import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
 
 // Fixed color per category so colors stay stable as filters change.
-const CONTACT_COLORS = {
+export const CONTACT_COLORS = {
   'In-Person': '#22c55e',
   Phone: '#0ea5e9',
   Virtual: '#8b5cf6',
 }
 
-const ACTIVITY_COLORS = {
+export const ACTIVITY_COLORS = {
   companionship: '#0ea5e9',
   activity: '#22c55e',
   assistance: '#f59e0b',

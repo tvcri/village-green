@@ -11,7 +11,7 @@ import Select from 'primevue/select'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import MetaOutcomesCard from './MetaOutcomesCard.vue'
-import MetaSummaryStrip from './MetaSummaryStrip.vue'
+import MetricsSummaryStrip from '../../VillageMetrics/components/MetricsSummaryStrip.vue'
 import MetaPeoplePanel from './MetaPeoplePanel.vue'
 import { getMetaMetrics } from '../api/metaMetricsApi.js'
 import { byVillage, STATUS_SERIES } from '../lib/reduceCells.js'
@@ -20,6 +20,13 @@ import { byVillageService, serviceSeries, drilldownCategories } from '../lib/byV
 import { orderRows, DEFAULT_SORT } from '../lib/orderRows.js'
 import { metaStripStats } from '../lib/stripStats.js'
 import { metaCsvFilename, metaPdfFilename, matrixColumns, matrixCells } from '../lib/matrixTable.js'
+import {
+  SUMMARY_SERIES, CONTACT_TYPE_SERIES, ACTIVITY_SERIES,
+  summaryRows, contactTypeRows, activityRows, hubRow, overlapNote,
+} from '../lib/friendsByVillage.js'
+import { PROGRAM_TABS, availablePrograms, resolveView } from '../lib/viewState.js'
+import { formatMinutes, friendsStrip } from '../../VillageMetrics/lib/friendsView.js'
+import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 import { buildMetaMetricsPdf } from '../lib/metaMetricsPdf.js'
 import { getHttpStatus } from '../../../shared/api/apiClient.js'
@@ -115,18 +122,113 @@ function urlState (param, values, fallback) {
   })
 }
 
-// The matrix tabs share one card, the view toggle, the strip CSV and the PDF.
-// People is a different kind of tab (person lists, its own fetch) and takes
-// part in none of those.
-const MATRIX_TABS = ['outcomes', 'categories', 'detail']
-const TAB_VALUES = [...MATRIX_TABS, 'people']
-const tab = urlState('tab', TAB_VALUES, 'outcomes')
+// ---- which programs the caller may see ----
+// The API sends each program's fields only with its read permission, so the
+// response itself says which programs this page has.
+const hasSr = computed(() => !!payload.value?.cells)
+const hasFriends = computed(() => !!payload.value?.friends)
+const available = computed(() => ({ sr: hasSr.value, friends: hasFriends.value }))
 
-const TAB_LABELS = { outcomes: 'Outcomes', categories: 'Categories', detail: 'Detail', people: 'People' }
+// ---- program switch + tab (URL-backed) ----
+// ?program=sr|friends|people&tab=<tab> (?view= is Counts | Percent here). Old
+// ?tab= links land on the same view; see viewState.js. The matrix tabs (every
+// program but People) share one card, the view toggle, the CSV and the PDF.
+const PROGRAM_LABELS = {
+  sr: 'Service Requests',
+  friends: 'Friendly Calls & Visits',
+  people: 'People',
+}
+const TAB_LABELS = {
+  outcomes: 'Outcomes',
+  categories: 'Categories',
+  detail: 'Detail',
+  summary: 'Summary',
+  'contact-types': 'Contact Types',
+  activities: 'Activities',
+}
 
-const isCategories = computed(() => tab.value === 'categories')
-const isDetail = computed(() => tab.value === 'detail')
-const isPeople = computed(() => tab.value === 'people')
+const programOptions = computed(() => availablePrograms(available.value)
+  .map(value => ({ label: PROGRAM_LABELS[value], value })))
+
+const current = computed(() => resolveView(route.query, available.value))
+
+function replaceView (programValue, tabValue) {
+  const query = { ...route.query, program: programValue, tab: tabValue }
+  if (!tabValue) delete query.tab
+  router.replace({ query })
+}
+
+const program = computed({
+  get: () => current.value.program,
+  set: (value) => {
+    if (!(value in PROGRAM_TABS) || value === current.value.program) return
+    replaceView(value, PROGRAM_TABS[value][0] ?? '')
+  },
+})
+
+const tab = computed({
+  get: () => current.value.tab,
+  set: (value) => {
+    if (!PROGRAM_TABS[current.value.program].includes(value)) return
+    replaceView(current.value.program, value)
+  },
+})
+
+const programTabs = computed(() => PROGRAM_TABS[program.value])
+const isFriends = computed(() => program.value === 'friends')
+const isCategories = computed(() => program.value === 'sr' && tab.value === 'categories')
+const isDetail = computed(() => program.value === 'sr' && tab.value === 'detail')
+const isPeople = computed(() => program.value === 'people')
+const isSummary = computed(() => isFriends.value && tab.value === 'summary')
+
+// ---- Friendly Calls & Visits filters ----
+// Each tab charts one dimension, filtered by the other, as on the village
+// page. Page state rather than URL state, as there.
+const ctActivity = ref('all')
+const ctMeasure = ref('reports')
+const actContactType = ref('all')
+const actMeasure = ref('reports')
+
+const MEASURE_OPTIONS = [
+  { label: 'Reports', value: 'reports' },
+  { label: 'Time spent', value: 'time' },
+]
+const activityOptions = [
+  { label: 'All activities', value: 'all' },
+  ...ACTIVITY_TYPES.map(code => ({ label: activityLabel(code), value: code })),
+]
+const contactTypeOptions = [
+  { label: 'All contact types', value: 'all' },
+  ...CONTACT_TYPES.map(type => ({ label: type, value: type })),
+]
+
+// The tab's options, for its rows, its All Villages line and its labels.
+function friendsOpts (tabValue) {
+  if (tabValue === 'contact-types') return { activity: ctActivity.value, measure: ctMeasure.value }
+  if (tabValue === 'activities') return { contactType: actContactType.value, measure: actMeasure.value }
+  return { measure: 'reports' }
+}
+
+function friendsRows (tabValue, opts) {
+  const friends = payload.value.friends
+  if (tabValue === 'summary') return summaryRows(friends)
+  if (tabValue === 'contact-types') return contactTypeRows(friends, opts.activity, opts.measure)
+  return activityRows(friends, opts.contactType, opts.measure)
+}
+
+// What MetaMatrixTable needs beyond rows and series for a Friends tab. The
+// total column: Contact Types' row sum ("Total"; in percent the reports or
+// time it is a share of), Activities' village reports, none on Summary.
+function friendsTableProps (tabValue, opts) {
+  const measureLabel = opts.measure === 'time' ? 'Time spent' : 'Reports'
+  return {
+    totalsRow: hubRow(payload.value.friends, tabValue, opts),
+    showBars: tabValue === 'contact-types',
+    showTotal: tabValue !== 'summary',
+    totalHeader: tabValue === 'activities' || view.value === 'percent' ? measureLabel : 'Total',
+    formatValue: opts.measure === 'time' ? formatMinutes : undefined,
+  }
+}
 
 // Only categories with more than one service are worth drilling into — Home
 // Help and Tech Support have exactly one each today, so their detail table
@@ -148,8 +250,15 @@ const detailCategory = computed({
   },
 })
 
+const FRIENDS_SERIES = {
+  summary: SUMMARY_SERIES,
+  'contact-types': CONTACT_TYPE_SERIES,
+  activities: ACTIVITY_SERIES,
+}
+
 // Each tab supplies its own series, and with them its own valid sort columns.
 const series = computed(() => {
+  if (isFriends.value) return FRIENDS_SERIES[tab.value]
   if (isDetail.value) {
     return payload.value ? serviceSeries(payload.value.cells, detailCategory.value, { legs: true }) : []
   }
@@ -217,7 +326,9 @@ const dark = computed(() => {
 // page ships no toggle. The parameter stays for a future multi-village-grant
 // user.
 const villageRows = computed(() => {
-  if (!payload.value) return []
+  if (!payload.value || isPeople.value) return []
+  if (isFriends.value) return friendsRows(tab.value, friendsOpts(tab.value))
+  if (!hasSr.value) return []
   const { cells, villages } = payload.value
   if (isDetail.value) {
     return byVillageService(cells, villages, detailCategory.value, { legs: true })
@@ -235,20 +346,71 @@ const orderedRows = computed(() =>
   })
 )
 
+// Extra MetaMatrixTable props on a Friends tab; none on the others.
+const tableProps = computed(() => (isFriends.value && payload.value
+  ? friendsTableProps(tab.value, friendsOpts(tab.value))
+  : {}))
+
+// A report involving two villages counts in both rows, so the rows can add
+// up to more than the All Villages line. Says so when they do.
+const overlap = computed(() => (isFriends.value && payload.value
+  ? overlapNote(villageRows.value, tableProps.value.totalsRow, friendsOpts(tab.value).measure)
+  : ''))
+
 // Always the OUTCOME totals, whichever tab is showing. The strip answers "how
 // is the hub doing" and must not change meaning under the reader when they
 // switch tabs — and a Categories row carries no completed/cancelled fields to
 // sum anyway.
 const strip = computed(() => metaStripStats(
-  payload.value ? byVillage(payload.value.cells, payload.value.villages, { legs: true }) : [],
+  hasSr.value ? byVillage(payload.value.cells, payload.value.villages, { legs: true }) : [],
 ))
+
+// The figures row: one labeled group per program present. Never a combined
+// figure. The Service Requests percentages keep their bases, since the three
+// do not share one.
+const pctNote = (value, base) => (typeof value === 'number' ? `${value.toFixed(1)}% ${base}` : '')
+const stripGroups = computed(() => {
+  const groups = []
+  if (hasSr.value) {
+    const s = strip.value
+    groups.push({
+      label: PROGRAM_LABELS.sr,
+      accent: 'sr',
+      stats: [
+        { label: 'Villages', value: s.villages.toLocaleString() },
+        { label: 'Requests', value: s.requests.toLocaleString() },
+        { label: 'Completed', value: s.completed.toLocaleString(), note: pctNote(s.completedPct, s.completedPctBase) },
+        { label: 'Cancelled', value: s.cancelled.toLocaleString(), note: pctNote(s.cancelledPct, s.cancelledPctBase) },
+        { label: 'Unmatched', value: s.unmatched.toLocaleString(), note: pctNote(s.unmatchedPct, s.unmatchedPctBase),
+          title: 'Unmatched ÷ (unmatched + completed). Cancelled requests are left out.' },
+      ],
+    })
+  }
+  if (hasFriends.value) {
+    groups.push({ label: PROGRAM_LABELS.friends, accent: 'friends', stats: friendsStrip(payload.value.friends) })
+  }
+  return groups
+})
+
+const slug = text => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+
+// A Friends tab's slug carries its filter (when set) and measure, because the
+// contents do.
+function friendsSlug (tabValue) {
+  const opts = friendsOpts(tabValue)
+  const filter = opts.activity ?? opts.contactType
+  return ['friends', tabValue, filter && filter !== 'all' ? slug(filter) : '',
+    tabValue === 'summary' ? '' : opts.measure].filter(Boolean).join('-')
+}
 
 const csvName = computed(() => metaCsvFilename({
   // The category rides along in the tab slug, so a Rides download and an
   // Errands download do not land as the same filename.
-  tab: isDetail.value && detailCategory.value
-    ? `detail-${detailCategory.value.toLowerCase().replace(/\s+/g, '-')}`
-    : tab.value,
+  tab: isFriends.value
+    ? friendsSlug(tab.value)
+    : isDetail.value && detailCategory.value
+      ? `detail-${detailCategory.value.toLowerCase().replace(/\s+/g, '-')}`
+      : tab.value,
   view: view.value,
   start: range.value.start,
   end: range.value.end,
@@ -260,6 +422,19 @@ const csvName = computed(() => metaCsvFilename({
 // Takes the tab rather than reading the active one, because the PDF needs the
 // note for all three sections at once, not just the one on screen.
 function noteFor (tabValue, viewValue) {
+  if (tabValue === 'summary') {
+    return 'Each village counts the reports its own volunteers and members took part in.'
+  }
+  if (tabValue === 'contact-types') {
+    return viewValue === 'percent'
+      ? 'Each bar is that village’s own mix of contact types.'
+      : 'Bar length is the village’s total; segments are its mix.'
+  }
+  if (tabValue === 'activities') {
+    return viewValue === 'percent'
+      ? 'Each activity as a share of the village’s total. A report can list several activities, so a row can pass 100%.'
+      : 'A report can list several activities, so a row’s activities add up to more than its total.'
+  }
   if (tabValue === 'detail') {
     const cat = detailCategory.value.toLowerCase()
     return viewValue === 'percent'
@@ -278,17 +453,23 @@ function noteFor (tabValue, viewValue) {
 
 const scaleNote = computed(() => noteFor(tab.value, view.value))
 
-const emptyMessage = computed(() => (isCategories.value || isDetail.value
-  ? 'No completed requests in this range'
-  : 'No requests in this range'))
+const emptyMessage = computed(() => {
+  if (isFriends.value) return 'No villages in scope'
+  return isCategories.value || isDetail.value
+    ? 'No completed requests in this range'
+    : 'No requests in this range'
+})
 
 // The export lives here rather than in the table because the button sits on the
 // tab strip, above the card — and the page already holds everything the file
 // needs. Full labels, not the abbreviated headers: a CSV column has no width to
 // fit into and a reader opening the file expects the real name.
 function onDownloadCsv () {
-  const columns = matrixColumns(series.value, view.value, { full: true })
-  downloadCsv(toCsv(matrixCells(orderedRows.value, series.value, view.value), columns), csvName.value)
+  const { showTotal = true, totalHeader = null, formatValue } = tableProps.value
+  // Raw minutes in the file, so its header says so.
+  const fullTotalHeader = formatValue && totalHeader === 'Time spent' ? 'Time spent (minutes)' : totalHeader
+  const columns = matrixColumns(series.value, view.value, { full: true, showTotal, totalHeader: fullTotalHeader })
+  downloadCsv(toCsv(matrixCells(orderedRows.value, series.value, view.value, { raw: true }), columns), csvName.value)
 }
 
 // ---- PDF export ----
@@ -301,7 +482,7 @@ function onDownloadCsv () {
 const isExporting = ref(false)
 
 function sectionFor (tabValue) {
-  if (!payload.value) return null
+  if (!hasSr.value) return null
   const { cells, villages } = payload.value
 
   const rows = tabValue === 'outcomes'
@@ -320,6 +501,7 @@ function sectionFor (tabValue) {
 
   return {
     key: tabValue,
+    program: 'sr',
     // Detail's heading names the category, since "Detail" alone would not say
     // which one the reader is looking at once the tab strip is gone.
     title: tabValue === 'detail' ? `Detail — ${detailCategory.value}` : TAB_LABELS[tabValue],
@@ -332,15 +514,47 @@ function sectionFor (tabValue) {
   }
 }
 
+// The PDF's Friends pages, like the village PDF's, at the All filter and the
+// Reports measure, whatever the tabs show. Summary has no percent form, so it
+// prints counts in either view.
+function friendsSectionFor (tabValue) {
+  if (!hasFriends.value) return null
+  const opts = { activity: 'all', contactType: 'all', measure: 'reports' }
+  const rows = friendsRows(tabValue, opts)
+  const sectionSeries = FRIENDS_SERIES[tabValue]
+  const extra = friendsTableProps(tabValue, opts)
+  return {
+    key: tabValue,
+    program: 'friends',
+    title: `Friendly Calls & Visits — ${TAB_LABELS[tabValue]}`,
+    note: noteFor(tabValue, view.value),
+    overlap: overlapNote(rows, extra.totalsRow, 'reports'),
+    view: tabValue === 'summary' ? 'counts' : view.value,
+    rows: orderRows(rows, {
+      sort: sort.value, dir: dir.value, view: view.value,
+      seriesKeys: sectionSeries.map(x => x.key),
+    }),
+    series: sectionSeries,
+    totalsRow: extra.totalsRow,
+    bars: extra.showBars,
+    showTotal: extra.showTotal,
+    totalHeader: extra.totalHeader,
+  }
+}
+
 async function onDownloadPdf () {
   isExporting.value = true
   try {
     const bytes = await buildMetaMetricsPdf({
       start: range.value.start,
       end: range.value.end,
-      strip: strip.value,
+      strip: hasSr.value ? strip.value : null,
+      friendsStrip: hasFriends.value ? friendsStrip(payload.value.friends) : null,
       view: view.value,
-      sections: MATRIX_TABS.map(sectionFor).filter(Boolean),
+      sections: [
+        ...PROGRAM_TABS.sr.map(sectionFor),
+        ...PROGRAM_TABS.friends.map(friendsSectionFor),
+      ].filter(Boolean),
     })
     const blob = new Blob([bytes], { type: 'application/pdf' })
     const url = URL.createObjectURL(blob)
@@ -360,6 +574,9 @@ async function onDownloadPdf () {
   }
 }
 
+// People lists the villages of either program's scope (today they agree).
+const peopleVillages = computed(() => payload.value?.villages ?? payload.value?.friends?.villages ?? [])
+
 const showCountingInfo = ref(false)
 </script>
 
@@ -369,18 +586,6 @@ const showCountingInfo = ref(false)
       <div class="header-row">
         <h1>TVCRI Metrics</h1>
       </div>
-      <p class="exclusion-note">
-        Hub-cancelled requests are excluded from all counts.
-        Round-trip rides count as two services.
-        <Button
-          icon="pi pi-info-circle"
-          text
-          rounded
-          severity="secondary"
-          aria-label="About round-trip ride counting"
-          @click="showCountingInfo = true"
-        />
-      </p>
       <MetricsRangePicker
         v-if="isValidRange(range)"
         :start="range.start"
@@ -397,17 +602,39 @@ const showCountingInfo = ref(false)
     <p v-else-if="isLoading" class="notice">Loading metrics…</p>
 
     <template v-else-if="payload">
-      <MetaSummaryStrip :stats="strip" />
+      <MetricsSummaryStrip :groups="stripGroups" />
+      <p v-if="hasSr" class="exclusion-note">
+        Hub-cancelled requests are excluded from Service Requests counts.
+        Round-trip rides count as two services.
+        <Button
+          icon="pi pi-info-circle"
+          text
+          rounded
+          severity="secondary"
+          aria-label="About round-trip ride counting"
+          @click="showCountingInfo = true"
+        />
+      </p>
+
+      <div class="program-nav">
+        <SelectButton
+          v-model="program"
+          class="program-switch"
+          :options="programOptions"
+          optionLabel="label"
+          optionValue="value"
+          :allowEmpty="false"
+          aria-label="Program"
+        />
+      </div>
 
       <!-- PAGE level, not per tab. It is one `?view=` param shared by every
            tab, so rendering it inside each filter row implied a per-table
-           choice it never was: picking Share on one tab and Counts on another
-           silently changed both. It sat there only because an earlier Services
-           tab could not honour it and a disabled control reads as broken —
-           that tab no longer exists, and all three now support both views. -->
+           choice it never was. Summary has no percent form (its four columns
+           are not parts of one whole), so the toggle hides there. -->
       <div class="view-bar">
         <SelectButton
-          v-if="!isPeople"
+          v-if="!isPeople && !isSummary"
           v-model="view"
           :options="VIEW_OPTIONS"
           optionLabel="label"
@@ -416,18 +643,12 @@ const showCountingInfo = ref(false)
           aria-label="Bar view"
         />
         <!-- Beside the toggle rather than inside the card, because it describes
-             what the toggle DOES. Inside the card it explained a control that
-             lives outside it, and read as stray helper text while costing the
-             table a line of vertical space. -->
+             what the toggle DOES. -->
         <p v-if="!isPeople" class="scale-note">{{ scaleNote }}</p>
 
-        <!-- PAGE level, beside the toggle, because that is its scope: the
-             document covers all three tabs AND the summary strip. Download CSV
-             stays on the tab strip because it is exactly one table — putting
-             the two together implied they were the same kind of export.
-             No spinner: a measured export runs well under a second, where one
-             would only flash. The disabled state prevents the
-             double-click-two-documents race. -->
+        <!-- PAGE level: the document covers every matrix tab of both programs
+             and the figures. No spinner: a measured export runs well under a
+             second. The disabled state prevents the double-click race. -->
         <Button
           class="pdf-button"
           icon="pi pi-file-pdf"
@@ -437,20 +658,19 @@ const showCountingInfo = ref(false)
         />
       </div>
 
-      <!-- The CSV button is absolutely positioned over the right of the tab
-           strip: it costs no vertical space there, and PrimeVue's TabList
-           offers only one slot, INSIDE role="tablist", where a button would be
-           announced as a tab. Outside it, over it. -->
-      <div class="tabs-wrap">
+      <div v-if="isPeople">
+        <MetaPeoplePanel :start="range.start" :end="range.end" :villages="peopleVillages" />
+      </div>
+
+      <!-- The CSV button sits over the right of the tab strip: it costs no
+           vertical space there, and PrimeVue's only TabList slot is INSIDE
+           role="tablist", where a button would be announced as a tab. -->
+      <div v-else class="tabs-wrap">
       <Tabs v-model:value="tab" lazy>
         <TabList>
-          <Tab v-for="value in TAB_VALUES" :key="value" :value="value">{{ TAB_LABELS[value] }}</Tab>
+          <Tab v-for="value in programTabs" :key="value" :value="value">{{ TAB_LABELS[value] }}</Tab>
         </TabList>
-        <!-- On the strip's own line, right-aligned, so it costs no vertical
-             space. A SIBLING of the tablist, not a child: PrimeVue's only
-             TabList slot is inside role="tablist", where a button would be
-             announced as a tab. -->
-        <div v-if="!isPeople" class="tabs-csv">
+        <div class="tabs-csv">
           <Button
             icon="pi pi-download"
             label="Download CSV"
@@ -460,14 +680,13 @@ const showCountingInfo = ref(false)
           />
         </div>
         <TabPanels>
-          <!-- Both panels render the same card; only the series and the scale
-               note differ, so the markup is shared rather than duplicated.
-               `lazy` on Tabs means only the active one mounts. -->
-          <TabPanel v-for="value in MATRIX_TABS" :key="value" :value="value">
-            <!-- Only genuinely per-tab controls live here. Outcomes and
-                 Categories have none; Detail has its category selector, which
-                 is deliberately offered with no "all" option — every service at
-                 once is the 130-cell table this tab exists to avoid. -->
+          <!-- Every panel renders the same card; only the series, the
+               options and the scale note differ. `lazy` on Tabs means only
+               the active one mounts. -->
+          <TabPanel v-for="value in programTabs" :key="value" :value="value">
+            <!-- Only genuinely per-tab controls live here. Detail's category
+                 is deliberately offered with no "all" option — every service
+                 at once is the 130-cell table this tab exists to avoid. -->
             <div v-if="isDetail && detailOptions.length" class="panel-filters">
               <label for="detailCategory">Category</label>
               <Select
@@ -475,6 +694,44 @@ const showCountingInfo = ref(false)
                 v-model="detailCategory"
                 :options="detailOptions"
                 aria-label="Service category"
+              />
+            </div>
+            <div v-else-if="value === 'contact-types'" class="panel-filters">
+              <label for="ctActivity">Activity</label>
+              <Select
+                inputId="ctActivity"
+                v-model="ctActivity"
+                :options="activityOptions"
+                optionLabel="label"
+                optionValue="value"
+              />
+              <span id="ctMeasureLabel" class="filter-label">Measure</span>
+              <SelectButton
+                v-model="ctMeasure"
+                :options="MEASURE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+                :allowEmpty="false"
+                ariaLabelledby="ctMeasureLabel"
+              />
+            </div>
+            <div v-else-if="value === 'activities'" class="panel-filters">
+              <label for="actContactType">Contact type</label>
+              <Select
+                inputId="actContactType"
+                v-model="actContactType"
+                :options="contactTypeOptions"
+                optionLabel="label"
+                optionValue="value"
+              />
+              <span id="actMeasureLabel" class="filter-label">Measure</span>
+              <SelectButton
+                v-model="actMeasure"
+                :options="MEASURE_OPTIONS"
+                optionLabel="label"
+                optionValue="value"
+                :allowEmpty="false"
+                ariaLabelledby="actMeasureLabel"
               />
             </div>
             <!-- Nothing to drill into: every category has a single service, so
@@ -485,20 +742,20 @@ const showCountingInfo = ref(false)
               nothing to break down here.
             </p>
 
-            <MetaOutcomesCard
-              v-else
-              :rows="orderedRows"
-              :series="series"
-              :view="view"
-              :sort="sort"
-              :dir="dir"
-              :dark="dark"
-              :emptyMessage="emptyMessage"
-              @update:sort="onSortUpdate"
-            />
-          </TabPanel>
-          <TabPanel value="people">
-            <MetaPeoplePanel :start="range.start" :end="range.end" :villages="payload.villages" />
+            <template v-else>
+              <p v-if="overlap" class="overlap-note">{{ overlap }}</p>
+              <MetaOutcomesCard
+                v-bind="tableProps"
+                :rows="orderedRows"
+                :series="series"
+                :view="isSummary ? 'counts' : view"
+                :sort="sort"
+                :dir="dir"
+                :dark="dark"
+                :emptyMessage="emptyMessage"
+                @update:sort="onSortUpdate"
+              />
+            </template>
           </TabPanel>
         </TabPanels>
       </Tabs>
@@ -526,7 +783,7 @@ const showCountingInfo = ref(false)
 
 <style scoped>
 .meta-metrics { padding: 1rem 1.5rem; min-width: 0; }
-.metrics-header { margin-bottom: 1.5rem; }
+.metrics-header { margin-bottom: 1rem; }
 .header-row {
   display: flex;
   flex-wrap: wrap;
@@ -538,7 +795,7 @@ const showCountingInfo = ref(false)
 .exclusion-note {
   color: var(--color-text-muted, #6b7280);
   font-size: 0.85rem;
-  margin: 0.25rem 0 1rem;
+  margin: 0.25rem 0 0;
 }
 .notice { color: var(--color-text-muted, #6b7280); margin-top: 1.5rem; }
 .tabs-wrap { position: relative; }
@@ -565,6 +822,19 @@ const showCountingInfo = ref(false)
 /* Pushes the export to the right edge, leaving the toggle and its note
    left-grouped — the same shape as VillageMetrics' controls bar. */
 .pdf-button { margin-left: auto; }
+.program-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0 0.75rem;
+}
+.overlap-note {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted, #6b7280);
+}
+.filter-label { margin-left: 0.5rem; }
 .panel-filters {
   display: flex;
   flex-wrap: wrap;

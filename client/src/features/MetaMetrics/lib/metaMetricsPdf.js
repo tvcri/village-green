@@ -22,7 +22,7 @@ import {
 const PAGE_W = PORTRAIT_H
 const PAGE_H = PORTRAIT_W
 import { barSegments } from './barGeometry.js'
-import { matrixColumns, matrixCells, matrixFooter } from './matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, sumRows } from './matrixTable.js'
 
 const CONTENT_W = PAGE_W - MARGIN * 2
 
@@ -49,7 +49,7 @@ const HEADER_H = 20
 // colour swatch: "Unmatched" plus its swatch and padding needs 55.3pt, which
 // did not fit the old 46pt column and clipped into its neighbour.
 const NAME_W = 76
-const NUM_W = 56
+const NUM_W_BARS = 56
 // What is left for the bar once the name and numeric columns are placed. The
 // bar column is elastic on screen for the same reason: it should absorb the
 // leftover rather than fix a width the columns must fit around.
@@ -102,14 +102,28 @@ export function metaPdfSections (sections) {
   return pages
 }
 
-function drawStrip (page, fonts, strip) {
-  const cards = [
-    { label: 'Villages', value: strip.villages, pct: null },
-    { label: 'Requests', value: strip.requests, pct: null },
-    { label: 'Completed', value: strip.completed, pct: strip.completedPct, base: strip.completedPctBase },
-    { label: 'Cancelled', value: strip.cancelled, pct: strip.cancelledPct, base: strip.cancelledPctBase },
-    { label: 'Unmatched', value: strip.unmatched, pct: strip.unmatchedPct, base: strip.unmatchedPctBase },
+// The Service Requests figures as strip cards. Values are display strings.
+export function srCards (strip) {
+  const pct = (value, base) => (typeof value === 'number' ? `${value.toFixed(1)}% ${base}` : '')
+  return [
+    { label: 'Villages', value: strip.villages.toLocaleString() },
+    { label: 'Requests', value: strip.requests.toLocaleString() },
+    { label: 'Completed', value: strip.completed.toLocaleString(), note: pct(strip.completedPct, strip.completedPctBase) },
+    { label: 'Cancelled', value: strip.cancelled.toLocaleString(), note: pct(strip.cancelledPct, strip.cancelledPctBase) },
+    { label: 'Unmatched', value: strip.unmatched.toLocaleString(), note: pct(strip.unmatchedPct, strip.unmatchedPctBase) },
   ]
+}
+
+// The figures of the program a page belongs to: Service Requests pages carry
+// that program's strip, Friendly Calls & Visits pages theirs (friendsStrip()
+// cards). A page never shows a figure combining the two.
+export function stripCardsFor (report, program) {
+  if (program === 'friends' && report.friendsStrip) return report.friendsStrip
+  if (report.strip) return srCards(report.strip)
+  return report.friendsStrip ?? []
+}
+
+function drawStrip (page, fonts, cards) {
   const gap = 8
   const w = (CONTENT_W - gap * (cards.length - 1)) / cards.length
   let x = MARGIN
@@ -118,10 +132,10 @@ function drawStrip (page, fonts, strip) {
   for (const card of cards) {
     roundedRect(page, { x, y: top, w, h: STRIP_H, r: 5, fill: TINT })
     drawText(page, card.label, x + 8, top - 16, 7.5, fonts.helv, MUTED)
-    drawText(page, card.value.toLocaleString(), x + 8, top - 34, 14, fonts.bold, INK)
-    if (typeof card.pct === 'number') {
-      const numberW = fonts.bold.widthOfTextAtSize(card.value.toLocaleString(), 14)
-      drawText(page, `${card.pct.toFixed(1)}% ${card.base}`, x + 12 + numberW, top - 34, 7.5, fonts.helv, MUTED)
+    drawText(page, card.value, x + 8, top - 34, 14, fonts.bold, INK)
+    if (card.note) {
+      const numberW = fonts.bold.widthOfTextAtSize(winAnsi(card.value, fonts.bold), 14)
+      drawText(page, card.note, x + 12 + numberW, top - 34, 7.5, fonts.helv, MUTED)
     }
     x += w + gap
   }
@@ -129,10 +143,16 @@ function drawStrip (page, fonts, strip) {
 }
 
 // One table. Returns nothing — the caller owns the page and its geometry.
-function drawSection (page, fonts, section, view) {
-  const columns = matrixColumns(section.series, view)
+// A section may carry the Friendly Calls & Visits options (see matrixTable.js):
+// its own view (Summary is counts only), the Hub's totalsRow for the All
+// Villages line, bars: false, showTotal, totalHeader, and an overlap note.
+function drawSection (page, fonts, section, pageView) {
+  const view = section.view ?? pageView
+  const bars = section.bars !== false
+  const columns = matrixColumns(section.series, view,
+    { showTotal: section.showTotal ?? true, totalHeader: section.totalHeader ?? null })
   const cells = matrixCells(section.rows, section.series, view)
-  const foot = matrixFooter(section.allRows ?? section.rows, section.series, view)
+  const foot = matrixFooter(section.allRows ?? section.rows, section.series, view, { totalsRow: section.totalsRow ?? null })
   // Scaled across the whole section, then sliced to this page — so a village on
   // page 2 draws against the same denominator as one on page 1.
   const scope = section.allRows ?? section.rows
@@ -141,19 +161,23 @@ function drawSection (page, fonts, section, view) {
   // — `foot` carries preformatted '64.0%' strings in this view, and passing the
   // summed row alone makes it its own denominator, exactly as a share bar wants.
   let totalsBar = null
-  if (view === 'percent') {
-    const raw = { total: 0 }
-    for (const s of section.series) raw[s.key] = 0
-    for (const row of scope) {
-      raw.total += row.total
-      for (const s of section.series) raw[s.key] += row[s.key]
-    }
+  if (view === 'percent' && bars) {
+    const raw = section.totalsRow ?? sumRows(scope, section.series)
     const t = barSegments([raw], section.series, view)
     totalsBar = { segments: t.segments[0], trackPct: t.trackPct[0] }
   }
   const from = section.rowOffset ?? 0
   const segments = all.segments.slice(from, from + section.rows.length)
   const trackPct = all.trackPct.slice(from, from + section.rows.length)
+
+  // A series' own format (time spent) for counts; percentages arrive as
+  // strings; other numbers get separators.
+  const formats = new Map(section.series.map(x => [x.key, x.format]))
+  const display = (value, key) => {
+    if (typeof value !== 'number') return String(value)
+    const format = formats.get(key)
+    return format ? format(value) : value.toLocaleString()
+  }
 
   let y = PAGE_H - MARGIN - 52 - STRIP_H - SECTION_TITLE_H
 
@@ -163,11 +187,18 @@ function drawSection (page, fonts, section, view) {
     const titleW = fonts.bold.widthOfTextAtSize(title, 12)
     drawText(page, section.note, MARGIN + titleW + 10, y + 1, 7.5, fonts.helv, MUTED)
   }
+  if (section.overlap && !section.continued) {
+    y -= 12
+    drawText(page, section.overlap, MARGIN, y, 7.5, fonts.helv, MUTED)
+  }
   y -= HEADER_H
 
   // Numeric columns sit between the name and the bar. The header uses the same
   // short labels as the screen, for the same reason: they must not wrap.
   const numCols = columns.slice(1)
+  // Without a bar, the numeric columns share the width it would have taken,
+  // so "Volunteers reporting" and nine activity names fit their headers.
+  const NUM_W = bars ? NUM_W_BARS : Math.min(110, (CONTENT_W - NAME_W) / numCols.length)
   const numbersW = NUM_W * numCols.length
   const barX = MARGIN + NAME_W + numbersW + BAR_GAP
   const barW = PAGE_W - MARGIN - barX
@@ -219,8 +250,7 @@ function drawSection (page, fonts, section, view) {
     numCols.forEach((col, i) => {
       // Same formatting as the body rows: an unseparated 3550 above a column of
       // 3,550s reads as a different kind of number.
-      const raw = foot[col.key]
-      const value = typeof raw === 'number' ? raw.toLocaleString() : raw
+      const value = display(foot[col.key], col.key)
       rightText(page, String(value), MARGIN + NAME_W + NUM_W * (i + 1) - 6, y + TEXT_BASELINE, 8, fonts.bold, INK)
     })
 
@@ -254,16 +284,16 @@ function drawSection (page, fonts, section, view) {
     y -= ROW_H
     drawText(page, row.villageName, MARGIN, y + TEXT_BASELINE, 8, fonts.helv, INK)
     numCols.forEach((col, i) => {
-      const value = typeof row[col.key] === 'number' ? row[col.key].toLocaleString() : row[col.key]
+      const value = display(row[col.key], col.key)
       rightText(page, String(value), MARGIN + NAME_W + NUM_W * (i + 1) - 6, y + TEXT_BASELINE, 8, fonts.helv, MUTED)
     })
 
     // The bar, in the same row as its numbers — the whole point of the screen
     // layout, and the reason this document needs no chart images.
     // One composed bar, matching the screen on every tab and in both views.
-    const track = (trackPct[r] / 100) * barW
+    const track = bars ? (trackPct[r] / 100) * barW : 0
     let bx = barX
-    for (const seg of segments[r]) {
+    for (const seg of bars ? segments[r] : []) {
       const w = (seg.width / 100) * track
       if (w > 0) {
         page.drawRectangle({ x: bx, y: y + 2, width: w, height: 9, color: hexColor(seg.colorLight) })
@@ -282,11 +312,13 @@ function drawSection (page, fonts, section, view) {
 function drawHeader (page, fonts, report) {
   drawText(page, 'TVCRI Metrics', MARGIN, PAGE_H - MARGIN - 6, 16, fonts.bold, INK)
   drawText(page, formatRange(report.start, report.end), MARGIN, PAGE_H - MARGIN - 24, 9, fonts.helv, MUTED)
-  drawText(
-    page,
-    'Hub-cancelled requests are excluded from all counts. Round-trip rides count as two services.',
-    MARGIN, PAGE_H - MARGIN - 38, 7.5, fonts.helv, MUTED,
-  )
+  if (report.strip) {
+    drawText(
+      page,
+      'Hub-cancelled requests are excluded from Service Requests counts. Round-trip rides count as two services.',
+      MARGIN, PAGE_H - MARGIN - 38, 7.5, fonts.helv, MUTED,
+    )
+  }
 }
 
 function drawFooter (page, fonts, index, total) {
@@ -295,7 +327,10 @@ function drawFooter (page, fonts, index, total) {
 
 /**
  * @param {object} report
- *   {start, end, strip, view, sections:[{key,title,note,rows,series}]}
+ *   {start, end, strip, friendsStrip, view,
+ *    sections:[{key, program, title, note, rows, series, ...Friends options}]}
+ *   strip (Service Requests, metaStripStats) and friendsStrip (friendsStrip()
+ *   cards) are each null when the caller cannot read that program.
  * @returns {Promise<Uint8Array>}
  */
 export async function buildMetaMetricsPdf (report) {
@@ -314,15 +349,15 @@ export async function buildMetaMetricsPdf (report) {
   if (!pages.length) {
     const page = pdf.addPage([PAGE_W, PAGE_H])
     drawHeader(page, fonts, report)
-    drawStrip(page, fonts, report.strip)
-    drawText(page, 'No requests in this range.', MARGIN, PAGE_H - MARGIN - 130, 9, fonts.helv, MUTED)
+    drawStrip(page, fonts, stripCardsFor(report, null))
+    drawText(page, 'Nothing to report in this range.', MARGIN, PAGE_H - MARGIN - 130, 9, fonts.helv, MUTED)
     drawFooter(page, fonts, 1, 1)
   }
 
   pages.forEach((section, i) => {
     const page = pdf.addPage([PAGE_W, PAGE_H])
     drawHeader(page, fonts, report)
-    drawStrip(page, fonts, report.strip)
+    drawStrip(page, fonts, stripCardsFor(report, section.program))
     drawSection(page, fonts, section, report.view)
     drawFooter(page, fonts, i + 1, total)
   })

@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import Tag from 'primevue/tag'
 import Button from 'primevue/button'
-import { completedCount, isInactive, sortPeople, statusOf, peopleCsvColumns, peopleCsvRows } from '../lib/peopleRows.js'
+import { completedCount, friendsCount, isInactive, sortPeople, statusOf, peopleCsvColumns, peopleCsvRows } from '../lib/peopleRows.js'
+import { formatMinutes } from '../../VillageMetrics/lib/friendsView.js'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 
 const props = defineProps({
@@ -14,6 +15,9 @@ const props = defineProps({
   showVillage: { type: Boolean, default: false },
   villageNames: { type: Map, required: true },
   csvFilename: { type: String, required: true },
+  // 'Contacts' (members) or 'Reports' (volunteers) adds the Friendly Calls &
+  // Visits columns; null when the caller cannot read them.
+  friendsHeader: { type: String, default: null },
 })
 
 defineOptions({ name: 'MetaPeopleTable' })
@@ -24,13 +28,14 @@ defineOptions({ name: 'MetaPeopleTable' })
 const sortField = ref('count')
 const sortDir = ref('desc')
 
-// A new column starts busiest-first for the count and A–Z for text.
+// A new column starts busiest-first for a number and A–Z for text.
+const NUMERIC = ['count', 'friends', 'time']
 function toggleSort (field) {
   if (sortField.value === field) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
     sortField.value = field
-    sortDir.value = field === 'count' ? 'desc' : 'asc'
+    sortDir.value = NUMERIC.includes(field) ? 'desc' : 'asc'
   }
 }
 
@@ -49,7 +54,8 @@ const sorted = computed(() => sortPeople(props.rows, sortField.value, sortDir.va
 // Exactly the list on screen, in its current order: village, bucket and sort
 // are what the reader chose to look at.
 function onDownloadCsv () {
-  downloadCsv(toCsv(peopleCsvRows(sorted.value, props.villageNames), peopleCsvColumns(props.nameHeader)), props.csvFilename)
+  downloadCsv(toCsv(peopleCsvRows(sorted.value, props.villageNames),
+    peopleCsvColumns(props.nameHeader, { friendsHeader: props.friendsHeader })), props.csvFilename)
 }
 </script>
 
@@ -70,8 +76,19 @@ function onDownloadCsv () {
       <col>
       <col v-if="showVillage" style="width: 30%">
       <col style="width: 9rem">
+      <template v-if="friendsHeader">
+        <col style="width: 7rem">
+        <col style="width: 8rem">
+      </template>
     </colgroup>
     <thead>
+      <!-- Program names over their columns, as on the village page; only
+           when there are two programs to tell apart. -->
+      <tr v-if="friendsHeader" class="group-row">
+        <th :colspan="showVillage ? 2 : 1" />
+        <th class="group-cell sr-cell">Service Requests</th>
+        <th colspan="2" class="group-cell friends-cell">Friendly Calls &amp; Visits</th>
+      </tr>
       <tr>
         <th class="sortable" :class="{ sorted: sortField === 'fullName' }" :aria-sort="ariaSort('fullName')" @click="toggleSort('fullName')">
           {{ nameHeader }} <i :class="sortIcon('fullName')" />
@@ -82,6 +99,14 @@ function onDownloadCsv () {
         <th class="sortable count-col" :class="{ sorted: sortField === 'count' }" :aria-sort="ariaSort('count')" @click="toggleSort('count')">
           Completed <i :class="sortIcon('count')" />
         </th>
+        <template v-if="friendsHeader">
+          <th class="sortable count-col" :class="{ sorted: sortField === 'friends' }" :aria-sort="ariaSort('friends')" @click="toggleSort('friends')">
+            {{ friendsHeader }} <i :class="sortIcon('friends')" />
+          </th>
+          <th class="sortable count-col" :class="{ sorted: sortField === 'time' }" :aria-sort="ariaSort('time')" @click="toggleSort('time')">
+            Time spent <i :class="sortIcon('time')" />
+          </th>
+        </template>
       </tr>
     </thead>
     <tbody>
@@ -92,9 +117,13 @@ function onDownloadCsv () {
         </td>
         <td v-if="showVillage">{{ villageNames.get(row.villageId) ?? '—' }}</td>
         <td class="count-col">{{ completedCount(row) }}</td>
+        <template v-if="friendsHeader">
+          <td class="count-col">{{ friendsCount(row) ?? 0 }}</td>
+          <td class="count-col">{{ formatMinutes(row.timeSpentMinutes ?? 0) }}</td>
+        </template>
       </tr>
       <tr v-if="!sorted.length" class="empty-row">
-        <td :colspan="showVillage ? 3 : 2">No one in this range.</td>
+        <td :colspan="(showVillage ? 3 : 2) + (friendsHeader ? 2 : 0)">No one in this range.</td>
       </tr>
     </tbody>
   </table>
@@ -132,13 +161,27 @@ function onDownloadCsv () {
   border-bottom: 1px solid var(--p-content-border-color);
 }
 
-.people-table thead th {
+.people-table thead {
   position: sticky;
   top: calc(var(--breadcrumb-height) + var(--toolbar-height, 0px));
   z-index: 1;
+}
+
+.people-table thead th {
   background: var(--p-content-background);
   font-weight: 600;
 }
+
+/* The program names over their columns. */
+.people-table .group-row th {
+  font-size: 0.8rem;
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+.people-table .group-cell { text-align: center; }
+.people-table .sr-cell { color: var(--p-primary-color, #3b82f6); }
+.people-table .friends-cell { color: var(--p-amber-700, #b45309); }
+:global(html.app-dark) .people-table .friends-cell { color: var(--p-amber-400, #fbbf24); }
 
 .people-table th.sortable {
   cursor: pointer;

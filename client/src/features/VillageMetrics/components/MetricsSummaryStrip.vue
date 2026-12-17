@@ -1,6 +1,6 @@
 <script setup>
 defineProps({
-  // [{ label, accent: 'sr' | 'friends', stats: [{ label, value }] }]
+  // [{ label, accent: 'sr' | 'friends', stats: [{ label, value, note?, title? }] }]
   // One labeled group per program present, in display order. Values are
   // rendered as given, so the caller formats them (e.g. '41 h 30 m').
   groups: {
@@ -25,7 +25,10 @@ defineOptions({ name: 'MetricsSummaryStrip' })
       <div class="group-label">{{ group.label }}</div>
       <div v-for="stat in group.stats" :key="stat.label" class="stat">
         <div class="stat-label">{{ stat.label }}</div>
-        <div class="stat-value">{{ stat.value }}</div>
+        <div class="stat-value">
+          {{ stat.value }}
+          <span v-if="stat.note" class="stat-note" :title="stat.title">{{ stat.note }}</span>
+        </div>
       </div>
     </div>
   </div>
@@ -97,6 +100,13 @@ defineOptions({ name: 'MetricsSummaryStrip' })
   font-size: 1.25rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* A quiet gloss on the number (Hub Metrics' "85.6% of all"). */
+.stat-note {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-muted, #6b7280);
 }
 
 /* Phones: each group becomes a header row plus a 2×2 grid of tiles. In the row

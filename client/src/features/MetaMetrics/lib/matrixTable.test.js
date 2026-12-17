@@ -116,3 +116,44 @@ describe('shortLabel', () => {
       .toEqual(['Village', 'Rides', 'Home Help', 'Total'])
   })
 })
+
+describe('matrix options for the Friendly Calls & Visits tables', () => {
+  const SERIES = [
+    { key: 'reports', label: 'Reports' },
+    { key: 'timeSpentMinutes', label: 'Time spent', csvLabel: 'Time spent (minutes)', format: m => `${m} min` },
+  ]
+  const ROWS2 = [
+    { villageId: '1', villageName: 'Quahog', reports: 2, timeSpentMinutes: 120, total: 2 },
+    { villageId: '2', villageName: 'Innsmouth', reports: 3, timeSpentMinutes: 140, total: 3 },
+  ]
+
+  it('drops the total column and renames it on request', () => {
+    expect(matrixColumns(SERIES, 'counts', { showTotal: false }).map(c => c.header))
+      .toEqual(['Village', 'Reports', 'Time spent'])
+    expect(matrixColumns(SERIES, 'percent', { totalHeader: 'Time spent' }).at(-1).header).toBe('Time spent')
+  })
+
+  it('uses the CSV label for full headers', () => {
+    expect(matrixColumns(SERIES, 'counts', { full: true, showTotal: false }).map(c => c.header))
+      .toEqual(['Village', 'Reports', 'Time spent (minutes)'])
+  })
+
+  it('formats with the series formatter, then the table formatter', () => {
+    const [first] = matrixCells(ROWS2, SERIES, 'counts', { format: n => `#${n}` })
+    expect(first).toMatchObject({ reports: '#2', timeSpentMinutes: '120 min', total: '#2' })
+  })
+
+  it('leaves numbers raw for the CSV', () => {
+    const [first] = matrixCells(ROWS2, SERIES, 'counts', { format: n => `#${n}`, raw: true })
+    expect(first.total).toBe(2)
+    expect(first.timeSpentMinutes).toBe(120)
+  })
+
+  it('takes the totals line from a supplied row rather than summing', () => {
+    const hub = { reports: 4, timeSpentMinutes: 200, total: 4 }
+    expect(matrixFooter(ROWS2, SERIES, 'counts', { totalsRow: hub }))
+      .toMatchObject({ villageName: 'All Villages', reports: 4, timeSpentMinutes: '200 min', total: 4 })
+    expect(matrixFooter(ROWS2, SERIES, 'percent', { totalsRow: hub }))
+      .toMatchObject({ reports: '100.0%', total: 4 })
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ACTIVITY_OPTIONS, completedCount, inActivity, isInactive, sortPeople, peopleCsvColumns, peopleCsvRows, peopleCsvFilename } from './peopleRows.js'
+import { ACTIVITY_OPTIONS, FRIENDS_OPTIONS, completedCount, friendsCount, inActivity, inFriends, isInactive, sortPeople, peopleCsvColumns, peopleCsvRows, peopleCsvFilename } from './peopleRows.js'
 
 const row = (over) => ({ personId: '1', fullName: 'A', villageId: '1', count: 0, completedRoundTrips: 0, ...over })
 
@@ -111,5 +111,38 @@ describe('deceased rows', () => {
     expect(isInactive(m)).toBe(true)
     expect(isInactive(v)).toBe(true)
     expect(peopleCsvRows([m, v], new Map()).map(r => r.status)).toEqual(['Deceased', 'Deceased'])
+  })
+})
+
+describe('Friendly Calls & Visits columns', () => {
+  const vol = row({ reports: 3, timeSpentMinutes: 90 })
+  const mem = row({ contacts: 2, timeSpentMinutes: 40 })
+  const none = row({ reports: 0, timeSpentMinutes: 0 })
+
+  it('friendsCount reads reports for a volunteer and contacts for a member', () => {
+    expect(friendsCount(vol)).toBe(3)
+    expect(friendsCount(mem)).toBe(2)
+    expect(friendsCount(row())).toBeNull()
+  })
+
+  it('offers All, None and Some', () => {
+    expect(FRIENDS_OPTIONS.map(o => o.label)).toEqual(['All', 'None', 'Some'])
+    expect(inFriends(none, 'none')).toBe(true)
+    expect(inFriends(vol, 'none')).toBe(false)
+    expect(inFriends(vol, 'some')).toBe(true)
+    expect(inFriends(none, 'all')).toBe(true)
+  })
+
+  it('sorts by the Friends count and by time', () => {
+    const rows = [row({ personId: '1', fullName: 'B', reports: 1, timeSpentMinutes: 100 }),
+      row({ personId: '2', fullName: 'A', reports: 5, timeSpentMinutes: 10 })]
+    expect(sortPeople(rows, 'friends', 'desc', new Map()).map(r => r.personId)).toEqual(['2', '1'])
+    expect(sortPeople(rows, 'time', 'desc', new Map()).map(r => r.personId)).toEqual(['1', '2'])
+  })
+
+  it('adds the CSV columns, time in minutes', () => {
+    expect(peopleCsvColumns('Volunteer', { friendsHeader: 'Reports' }).map(c => c.header))
+      .toEqual(['Volunteer', 'Village', 'Status', 'Completed', 'Reports', 'Time spent (minutes)'])
+    expect(peopleCsvRows([vol], new Map())[0]).toMatchObject({ friends: 3, time: 90 })
   })
 })

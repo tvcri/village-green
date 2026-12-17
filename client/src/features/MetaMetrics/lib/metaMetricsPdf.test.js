@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { buildMetaMetricsPdf, metaPdfSections, MAX_ROWS_PER_PAGE } from './metaMetricsPdf.js'
+import { PDFDocument } from 'pdf-lib'
+import { buildMetaMetricsPdf, metaPdfSections, MAX_ROWS_PER_PAGE, srCards, stripCardsFor } from './metaMetricsPdf.js'
+import {
+  SUMMARY_SERIES, CONTACT_TYPE_SERIES, ACTIVITY_SERIES,
+  summaryRows, contactTypeRows, activityRows, hubRow, overlapNote,
+} from './friendsByVillage.js'
+import { friendsFixture } from './friendsFixture.test-helper.js'
+import { friendsStrip } from '../../VillageMetrics/lib/friendsView.js'
 import { barSegments } from './barGeometry.js'
 import { STATUS_SERIES } from './reduceCells.js'
 import { CATEGORY_SERIES } from './byVillageCategory.js'
@@ -148,5 +155,47 @@ describe('buildMetaMetricsPdf', () => {
       sections: [{ key: 'outcomes', title: 'Outcomes', rows, series: STATUS_SERIES }],
     }))
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
+  })
+})
+
+describe('Friendly Calls & Visits pages', () => {
+  const FRIENDS = friendsFixture(['Barrington', 'Warwick'])
+  const FRIENDS_STRIP = friendsStrip(FRIENDS)
+  const friendsSections = () => [
+    { key: 'summary', program: 'friends', title: 'Friendly Calls & Visits — Summary', view: 'counts',
+      overlap: overlapNote(summaryRows(FRIENDS), hubRow(FRIENDS, 'summary'), 'reports'),
+      rows: summaryRows(FRIENDS), series: SUMMARY_SERIES, totalsRow: hubRow(FRIENDS, 'summary'), bars: false, showTotal: false },
+    { key: 'contact-types', program: 'friends', title: 'Contact Types',
+      rows: contactTypeRows(FRIENDS, 'all', 'reports'), series: CONTACT_TYPE_SERIES,
+      totalsRow: hubRow(FRIENDS, 'contact-types', {}), totalHeader: 'Total' },
+    { key: 'activities', program: 'friends', title: 'Activities',
+      rows: activityRows(FRIENDS, 'all', 'reports'), series: ACTIVITY_SERIES,
+      totalsRow: hubRow(FRIENDS, 'activities', {}), bars: false, totalHeader: 'Reports' },
+  ]
+
+  it('each page carries its own program\'s figures', () => {
+    const r = report({ friendsStrip: FRIENDS_STRIP })
+    expect(stripCardsFor(r, 'sr').map(c => c.label)).toEqual(['Villages', 'Requests', 'Completed', 'Cancelled', 'Unmatched'])
+    expect(stripCardsFor(r, 'friends').map(c => c.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
+    expect(stripCardsFor(report({ strip: null, friendsStrip: FRIENDS_STRIP }), null)[0].label).toBe('Reports')
+  })
+
+  it('keeps the outcome percentages with their bases', () => {
+    expect(srCards(report().strip)[4].note).toBe('7.3% of not cancelled')
+  })
+
+  it('builds both programs, in both views', async () => {
+    for (const view of ['counts', 'percent']) {
+      const bytes = await buildMetaMetricsPdf(report({
+        view, friendsStrip: FRIENDS_STRIP, sections: [...report().sections, ...friendsSections()],
+      }))
+      const doc = await PDFDocument.load(bytes)
+      expect(doc.getPageCount()).toBe(5)
+    }
+  })
+
+  it('builds a Friends-only report', async () => {
+    const bytes = await buildMetaMetricsPdf(report({ strip: null, friendsStrip: FRIENDS_STRIP, sections: friendsSections() }))
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3)
   })
 })

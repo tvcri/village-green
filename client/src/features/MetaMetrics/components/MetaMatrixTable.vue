@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import { matrixColumns, matrixCells, matrixFooter } from '../lib/matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, sumRows } from '../lib/matrixTable.js'
 import { barSegments } from '../lib/barGeometry.js'
 
 const props = defineProps({
@@ -12,14 +12,25 @@ const props = defineProps({
   sort: { type: String, required: true },
   dir: { type: String, required: true },      // 'asc' | 'desc'
   dark: { type: Boolean, default: false },
+  // Friendly Calls & Visits options (see matrixTable.js): the Hub's own
+  // figures for the All Villages line, since its village rows overlap; no bar
+  // column where the series are not parts of one whole; the total column
+  // dropped or renamed; and a display formatter (time spent).
+  totalsRow: { type: Object, default: null },
+  showBars: { type: Boolean, default: true },
+  showTotal: { type: Boolean, default: true },
+  totalHeader: { type: String, default: null },
+  formatValue: { type: Function, default: undefined },
 })
 
 const emit = defineEmits(['update:sort'])
 
 defineOptions({ name: 'MetaMatrixTable' })
 
-const columns = computed(() => matrixColumns(props.series, props.view))
-const footer = computed(() => matrixFooter(props.rows, props.series, props.view))
+const columns = computed(() => matrixColumns(props.series, props.view,
+  { showTotal: props.showTotal, totalHeader: props.totalHeader }))
+const footer = computed(() => matrixFooter(props.rows, props.series, props.view,
+  { totalsRow: props.totalsRow, format: props.formatValue }))
 
 // The totals line is the FIRST row of the table, by customer request. PrimeVue
 // renders a ColumnGroup footer into <tfoot> and offers no header-side
@@ -33,7 +44,7 @@ const footer = computed(() => matrixFooter(props.rows, props.series, props.view)
 const TOTALS_ROW_ID = null
 const cells = computed(() => [
   { ...footer.value, villageId: TOTALS_ROW_ID },
-  ...matrixCells(props.rows, props.series, props.view),
+  ...matrixCells(props.rows, props.series, props.view, { format: props.formatValue }),
 ])
 
 function isTotalsRow (data) {
@@ -63,13 +74,8 @@ function rowClass (data) {
 // preformatted strings ('64.0%'). Passing the row alone makes it its own
 // denominator, which is what a share bar wants.
 const totalsBar = computed(() => {
-  if (props.view !== 'percent') return null
-  const raw = { total: 0 }
-  for (const s of props.series) raw[s.key] = 0
-  for (const row of props.rows) {
-    raw.total += row.total
-    for (const s of props.series) raw[s.key] += row[s.key]
-  }
+  if (props.view !== 'percent' || !props.showBars) return null
+  const raw = props.totalsRow ?? sumRows(props.rows, props.series)
   const { segments, trackPct } = barSegments([raw], props.series, props.view)
   return { segments: segments[0], trackPct: trackPct[0] }
 })
@@ -172,7 +178,7 @@ function segTitle (seg) {
 
       <!-- The bar column. Not sortable and not exported: it is a rendering of
            the numbers in the same row, not a value of its own. -->
-      <Column headerClass="bar-head" bodyClass="bar-cell">
+      <Column v-if="showBars" headerClass="bar-head" bodyClass="bar-cell">
         <template #body="{ data }">
           <!-- One composed bar, on every tab and in both views. The series
                partition the row — three terminal fates, or the categories of a

@@ -22,6 +22,26 @@ export function inActivity (n, bucket) {
   return ACTIVITY_OPTIONS.find(o => o.value === bucket)?.test(n) ?? true
 }
 
+// Friendly Calls & Visits, present when the caller holds friend:read: a
+// volunteer's reports or a member's contacts, with the time spent. null when
+// the row carries no Friends columns.
+export function friendsCount (row) {
+  return row.reports ?? row.contacts ?? null
+}
+
+// A second, independent filter: '0' completed plus 'None' finds people with
+// neither kind of activity. Never a combined count.
+export const FRIENDS_OPTIONS = [
+  { value: 'all', label: 'All', test: () => true },
+  { value: 'none', label: 'None', test: n => n === 0 },
+  { value: 'some', label: 'Some', test: n => n > 0 },
+]
+export const FRIENDS_VALUES = FRIENDS_OPTIONS.map(o => o.value)
+
+export function inFriends (row, bucket) {
+  return FRIENDS_OPTIONS.find(o => o.value === bucket)?.test(friendsCount(row) ?? 0) ?? true
+}
+
 export function isInactive (row) {
   if (row.deceased) return true
   return row.status !== 'Active'
@@ -35,6 +55,8 @@ export function sortPeople (rows, field, dir, villageNames) {
     fullName: byName,
     village: (a, b) => (villageNames.get(a.villageId) ?? '').localeCompare(villageNames.get(b.villageId) ?? ''),
     count: (a, b) => completedCount(a) - completedCount(b),
+    friends: (a, b) => (friendsCount(a) ?? 0) - (friendsCount(b) ?? 0),
+    time: (a, b) => (a.timeSpentMinutes ?? 0) - (b.timeSpentMinutes ?? 0),
   }[field] ?? byName
   // Ties fall back to name ascending whichever way the column runs.
   return [...rows].sort((a, b) => sign * compare(a, b) || byName(a, b))
@@ -43,12 +65,16 @@ export function sortPeople (rows, field, dir, villageNames) {
 // ---- CSV ----
 // The download is for working with the list in a spreadsheet, so every row
 // says its village and status even when the screen omits them.
-export function peopleCsvColumns (nameHeader) {
+// friendsHeader ('Contacts' | 'Reports') adds the Friends columns.
+export function peopleCsvColumns (nameHeader, { friendsHeader = null } = {}) {
   return [
     { header: nameHeader, key: 'fullName' },
     { header: 'Village', key: 'village' },
     { header: 'Status', key: 'status' },
     { header: 'Completed', key: 'completed' },
+    ...(friendsHeader
+      ? [{ header: friendsHeader, key: 'friends' }, { header: 'Time spent (minutes)', key: 'time' }]
+      : []),
   ]
 }
 
@@ -61,6 +87,7 @@ export function peopleCsvRows (rows, villageNames) {
     village: villageNames.get(r.villageId) ?? '',
     status: statusOf(r),
     completed: completedCount(r),
+    ...(friendsCount(r) === null ? {} : { friends: friendsCount(r), time: r.timeSpentMinutes }),
   }))
 }
 
@@ -68,9 +95,10 @@ const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 
 // The village and bucket are in the filename because they are baked into
 // the contents.
-export function peopleCsvFilename ({ villageName, list, activity, start, end }) {
+export function peopleCsvFilename ({ villageName, list, activity, friends, start, end }) {
   const parts = ['tvcri-people', slug(villageName), list]
   if (activity && activity !== 'all') parts.push(activity)
+  if (friends && friends !== 'all') parts.push(`friends-${friends}`)
   parts.push(start, end)
   return `${parts.join('-')}.csv`
 }
