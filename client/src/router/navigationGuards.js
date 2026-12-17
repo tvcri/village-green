@@ -26,13 +26,21 @@ export function navigationGuard(to) {
     }
   }
 
+  // Any one of the listed permissions admits, checked the same way.
+  if (to.meta.requiresAnyPermission) {
+    const villageId = to.meta.villageScoped ? to.params.villageId : undefined
+    if (!to.meta.requiresAnyPermission.some(p => hasPermission(p, villageId))) {
+      return { name: 'villages' }
+    }
+  }
+
   // Meta section requires some federation-scoped role
   if (to.path === '/meta' || to.path.startsWith('/meta/')) {
     if (!hasFederationAccess.value) return { name: 'villages' }
   }
 
   // village-scoped routes require any grant on that village
-  if (to.params.villageId && !to.meta.requiresPermission) {
+  if (to.params.villageId && !to.meta.requiresPermission && !to.meta.requiresAnyPermission) {
     if (!hasVillageAccess(to.params.villageId)) return { name: 'villages' }
   }
 }

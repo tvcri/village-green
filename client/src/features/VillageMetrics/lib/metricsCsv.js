@@ -8,11 +8,25 @@ export const CHART_COLUMNS = [
   { header: 'Pct', key: 'pct' },
 ]
 
-// The count tables differ only in what the name column is called.
-export function countColumns (nameHeader) {
+// People tables (rows from friendsView.mergePeople): one column per number,
+// time in minutes so a spreadsheet can sum it. A null cell exports blank, and
+// a program the page does not have exports no columns at all.
+const PEOPLE_HEADERS = {
+  member: { name: 'Member', friendsCount: 'Contacts' },
+  volunteer: { name: 'Volunteer', friendsCount: 'Reports' },
+}
+
+export function peopleColumns (kind, { serviceRequests = true, friends = true } = {}) {
+  const h = PEOPLE_HEADERS[kind]
   return [
-    { header: nameHeader, key: 'fullName' },
-    { header: 'Completed', key: 'count' },
+    { header: h.name, key: 'fullName' },
+    ...(serviceRequests ? [{ header: 'Completed', key: 'completed' }] : []),
+    ...(friends
+      ? [
+          { header: h.friendsCount, key: 'friendsCount' },
+          { header: 'Time spent (minutes)', key: 'timeSpentMinutes' },
+        ]
+      : []),
   ]
 }
 

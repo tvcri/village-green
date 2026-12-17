@@ -23,6 +23,7 @@ import { useFriendFilters, personName } from '../composables/useFriendFilters.js
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { toCsv, downloadCsv } from '../../../shared/lib/csvUtils.js'
 import { createSheet } from '../../../shared/services/googleSheetsService.js'
+import { CONTACT_TYPES, ACTIVITY_TYPES } from '../../../shared/lib/fcvVocabulary.js'
 
 defineOptions({ name: 'FriendList' })
 
@@ -47,11 +48,8 @@ useScrollRestore(
   null
 )
 
-const contactTypeOptions = ['In-Person', 'Phone', 'Virtual']
-const activityTypeOptions = [
-  'companionship', 'activity', 'assistance', 'outdoors',
-  'outing', 'dining', 'wellness', 'pet', 'other'
-]
+const contactTypeOptions = CONTACT_TYPES
+const activityTypeOptions = ACTIVITY_TYPES
 
 // Hub list only: the village filter narrows the fetch, as on the Hub service
 // request list. Holds the village name ('' / null = all villages).
