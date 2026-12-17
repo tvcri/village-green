@@ -32,6 +32,25 @@ const metaDisplayCounts = computed(() =>
 const totalText = (total) =>
   `${total} total participants. Someone who is both a member and a volunteer is counted once here.`
 
+// The API sends null personCounts for a village with nobody assigned. Its card
+// keeps the same layout, with dashes rather than zeros.
+const NO_PEOPLE = { members: '–', volunteers: '–', total: '–' }
+const villageCards = computed(() =>
+  (villages.value ?? []).map(({ villageId, name, personCounts, srStatusCounts }) => {
+    const people = personCounts ? toDisplayCounts(personCounts) : NO_PEOPLE
+    // A request count is only dashed when there really are none.
+    const requestCount = (count) => count || (personCounts ? 0 : '–')
+    return {
+      villageId,
+      name,
+      people,
+      totalText: personCounts ? totalText(people.total) : 'No members or volunteers yet.',
+      open: requestCount(srStatusCounts?.open),
+      confirmed: requestCount(srStatusCounts?.confirmed),
+    }
+  })
+)
+
 // The Hub card is visible to users holding any federation-scoped role grant.
 const showMetaVillage = computed(() => hasFederationAccess.value)
 
@@ -119,7 +138,7 @@ const navigateToVillage = (villageId) => {
       </div>
 
       <div
-        v-for="village in villages"
+        v-for="village in villageCards"
         :key="village.villageId"
         class="village-card"
         @click="navigateToVillage(village.villageId)"
@@ -127,32 +146,31 @@ const navigateToVillage = (villageId) => {
         <div class="name-band">
           <span class="village-name">{{ village.name }}</span>
           <span
-            v-if="village.personCounts"
             class="name-band-total"
             role="img"
-            :aria-label="totalText(toDisplayCounts(village.personCounts).total)"
-            v-tooltip.top="totalText(toDisplayCounts(village.personCounts).total)"
+            :aria-label="village.totalText"
+            v-tooltip.top="village.totalText"
           >
-            <i class="pi pi-users" />{{ toDisplayCounts(village.personCounts).total }}
+            <i class="pi pi-users" />{{ village.people.total }}
           </span>
         </div>
-        <div v-if="village.personCounts" class="people-band">
+        <div class="people-band">
           <div class="people-stat">
-            <div class="people-value">{{ toDisplayCounts(village.personCounts).members }}</div>
+            <div class="people-value">{{ village.people.members }}</div>
             <div class="people-label">Members</div>
           </div>
           <div class="people-stat">
-            <div class="people-value">{{ toDisplayCounts(village.personCounts).volunteers }}</div>
+            <div class="people-value">{{ village.people.volunteers }}</div>
             <div class="people-label">Volunteers</div>
           </div>
         </div>
-        <div v-if="village.srStatusCounts" class="request-band">
+        <div class="request-band">
           <div class="request-block request-open">
-            <div class="request-value">{{ village.srStatusCounts.open ?? 0 }}</div>
+            <div class="request-value">{{ village.open }}</div>
             <div class="request-label">Open</div>
           </div>
           <div class="request-block request-confirmed">
-            <div class="request-value">{{ village.srStatusCounts.confirmed ?? 0 }}</div>
+            <div class="request-value">{{ village.confirmed }}</div>
             <div class="request-label">Confirmed</div>
           </div>
         </div>
