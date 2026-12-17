@@ -141,7 +141,9 @@ const csvName = (list) => peopleCsvFilename({
     <p v-if="!village" class="notice">Choose a village, or All villages, to list its people.</p>
     <p v-else-if="isLoading" class="notice">Loading people…</p>
 
-    <div v-else-if="payload" class="people-grid">
+    <!-- Side by side with one count column; stacked with the Friends columns,
+         where half the width leaves no room for a name. -->
+    <div v-else-if="payload" class="people-grid" :class="{ stacked: showFriends }">
       <section class="people-members">
         <MetaPeopleTable title="Members" :rows="members" nameHeader="Member" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('members')" :friendsHeader="showFriends ? 'Contacts' : null" />
       </section>
@@ -175,6 +177,8 @@ const csvName = (list) => peopleCsvFilename({
   gap: 1.5rem;
   align-items: start;
 }
+
+.people-grid.stacked { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 900px) {
   .people-grid { grid-template-columns: minmax(0, 1fr); }

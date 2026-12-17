@@ -77,8 +77,8 @@ function onDownloadCsv () {
       <col v-if="showVillage" style="width: 30%">
       <col style="width: 9rem">
       <template v-if="friendsHeader">
-        <col style="width: 7rem">
         <col style="width: 8rem">
+        <col style="width: 9rem">
       </template>
     </colgroup>
     <thead>

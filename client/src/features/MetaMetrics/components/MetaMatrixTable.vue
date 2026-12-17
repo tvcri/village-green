@@ -155,6 +155,7 @@ function segTitle (seg) {
       dataKey="villageId"
       :rowClass="rowClass"
       class="meta-matrix-table"
+      :class="{ 'no-bars': !showBars }"
     >
       <Column
         v-for="(col, i) in columns"
@@ -254,6 +255,17 @@ function segTitle (seg) {
 .meta-matrix-table :deep(th.num-cell .p-datatable-column-header-content) {
   justify-content: flex-end;
 }
+
+/* Headers never wrap mid-word ("In-\nPerson"); with a bar column there is
+   room to spare. */
+.meta-matrix-table :deep(th.num-cell) { white-space: nowrap; }
+
+/* Without a bar, Activities carries ten numeric columns: they share the
+   width, and a long header ("Companionship") wraps between its swatch, label
+   and sort icon rather than pushing columns off the edge. */
+.meta-matrix-table.no-bars :deep(.num-cell) { width: auto; }
+.meta-matrix-table.no-bars :deep(th.num-cell) { white-space: normal; }
+.meta-matrix-table.no-bars :deep(th.num-cell .p-datatable-column-header-content) { flex-wrap: wrap; }
 
 /* The totals line, now the first BODY row rather than a <tfoot>. The 2px rule
    moves to the bottom edge so it still separates the total from the villages —

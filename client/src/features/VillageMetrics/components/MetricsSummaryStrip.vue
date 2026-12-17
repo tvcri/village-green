@@ -7,13 +7,16 @@ defineProps({
     type: Array,
     required: true,
   },
+  // One group per row (Hub Metrics, whose Service Requests group has five
+  // tiles with percentages and does not fit beside the other).
+  stacked: { type: Boolean, default: false },
 })
 
 defineOptions({ name: 'MetricsSummaryStrip' })
 </script>
 
 <template>
-  <div class="summary-strip">
+  <div class="summary-strip" :class="{ stacked }">
     <div
       v-for="group in groups"
       :key="group.label"
@@ -74,6 +77,8 @@ defineOptions({ name: 'MetricsSummaryStrip' })
 :global(html.app-dark .summary-strip) {
   --accent-friends: var(--p-amber-400, #fbbf24);
 }
+.summary-strip.stacked .stat-group { flex-basis: 100%; }
+.summary-strip.stacked .group-label { width: 7.5rem; }
 .accent-sr .group-label { color: var(--accent-sr); }
 .accent-friends .group-label { color: var(--accent-friends); }
 

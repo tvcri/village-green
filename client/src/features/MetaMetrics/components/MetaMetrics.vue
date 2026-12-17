@@ -602,7 +602,7 @@ const showCountingInfo = ref(false)
     <p v-else-if="isLoading" class="notice">Loading metrics…</p>
 
     <template v-else-if="payload">
-      <MetricsSummaryStrip :groups="stripGroups" />
+      <MetricsSummaryStrip :groups="stripGroups" stacked />
       <p v-if="hasSr" class="exclusion-note">
         Hub-cancelled requests are excluded from Service Requests counts.
         Round-trip rides count as two services.
