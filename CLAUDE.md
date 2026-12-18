@@ -150,8 +150,8 @@ A new migration gets **two** runs before review, and both are agent work:
    after an already-applied (unmerged) migration is edited in place: re-run
    it end to end on a fresh load, not just the edited statements.
 
-**Never ask the user to restore a dump, restart the dev API, or migrate the
-dev stack for migration work.** Both runs above are self-serve.
+**Never ask the user to restore a dump, restart an API, or migrate a stack
+for migration work.** Both runs above are self-serve.
 
 If the migration seeds **catalog rows**, also add its table(s) to
 `static_data_tables` in `generateSchema.sh`. Otherwise the dump marks the
@@ -162,8 +162,9 @@ went missing until PR #69 (every `role_grant` insert hit
 `role_grant` / `village_grant` backfill) stay out of the list: dumping them
 would ship one deployment's rows to every other.
 
-Any edited SQL string in `api/source` is run once against the orch `vg`
-database before commit. That covers app SELECTs, not just DDL; substitute
+Any edited SQL string in `api/source` is run once before commit against a
+database loaded from a recent production dump: a side database, or the
+preview stack's. That covers app SELECTs, not just DDL; substitute
 literal values for the binds. Never write dev-DB state into specs or plans.
 
 **Scheduled jobs act as a task user.** A system-initiated write (a MySQL
@@ -175,15 +176,44 @@ in a transaction:** write `START TRANSACTION`/`COMMIT` with an `EXIT HANDLER
 … ROLLBACK; RESIGNAL`. Create DB objects that land in the dump using the
 pool's collation (`utf8mb4_0900_ai_ci`).
 
+### The preview stack
+
+**"The preview stack"** is @csmig's name for a local Village Green that an
+**agent starts on request**. It runs the current branch's working tree
+against the newest production dump, so @csmig can click through a change.
+Vite runs on 5199, the API on 14100 and mockOidc on 14180. @csmig signs in as
+`manual` with the scope `village-green vg`. "Start the preview stack" and
+"stop the preview stack" mean exactly this. It is not the playground, which
+is the ngrok demo stack for other people.
+
+**@csmig no longer keeps a dev API running** in a VS Code debug session
+(since 2026-12): agentic work rarely needs line-by-line stepping. Don't assume
+one is up and don't tell @csmig "your dev API needs a restart". Check what is
+listening: STIG Manager often holds :8080, :64002 and :5173 here. Offer the
+preview stack instead.
+
+The agent that starts a preview stack owns it:
+
+- Client edits hot-reload.
+- API edits need the agent to restart the API, since there is no hot reload
+  and migrations run only at startup.
+- Stop it when asked by killing the pids (never `pkill -f`) and the database
+  container, then confirm the ports are free.
+
+The start recipe uses `scratch/e2e-spike/boot-prod-hub.mjs` against a
+throwaway `mysql:8.4` container loaded with the newest dump. The views in
+the dump need a `'vg'@'%'` user as their definer.
+
 ### The orch database container and production dumps
 
 Terms: `village-green-orch-db-1` is one MySQL **server** (host port 60001;
 root password from `docker exec village-green-orch-db-1 printenv
-MYSQL_ROOT_PASSWORD`). It holds several **databases** (MySQL's word; also
-"schemas"):
+MYSQL_ROOT_PASSWORD`). **It is often stopped.** An agent may `docker start`
+it when it needs a side database; leave `village-green-orch-auth-1` alone.
+A throwaway `mysql:8.4` container loaded with a dump works just as well. The
+server holds several **databases** (MySQL's word; also "schemas"):
 
-- `vg` is the database the user's dev API points at, run from a VS Code
-  debug session.
+- `vg` is the database the VS Code dev API used, back when one ran.
 - `kc` is the dev Keycloak's database.
 - `vg_*` side copies such as `vg_sep01` and `vg_mig_verify`.
 
@@ -204,19 +234,16 @@ so a dump loads under any database name.
   `127.0.0.1:60001`, database `vg_mig_verify`:
   `await require('./service/migrations/<file>').up(pool)`. Drop the side
   database when done.
-- **You may also reload `vg` itself** when the user's dev data should be
-  refreshed: `yes | /home/csmig/dev/tvcri/vg-utils/mysql-dump/mysql-apply-dump
-  <dumpfile>`. It drops and recreates the database named in the dump
-  header. Nothing in `vg` is precious; a new dump arrives every 15 minutes.
-  What it breaks is the user's **running** debug API. That API is on the
-  current branch's code, while a production dump sits at production's
-  migration level, so the API errors until the user restarts it and its
-  startup runs the pending migrations. Always tell the user you reloaded
-  `vg`, which dump you used, and that their dev API needs a restart. For
-  migration validation, use a side database instead.
+- **You may also reload `vg` itself:** `yes |
+  /home/csmig/dev/tvcri/vg-utils/mysql-dump/mysql-apply-dump <dumpfile>`.
+  It drops and recreates the database named in the dump header. Nothing in
+  `vg` is precious, since a new dump arrives every 15 minutes. If a dev API
+  is running on it, it errors until restarted, so tell @csmig. For migration
+  validation, use a side database instead.
 - **Leave `kc` and the `kc_*` dumps alone.** Reloading them breaks dev
   login.
-- **Agents never restart the user's dev API.** Nothing above needs it.
+- **Agents never restart an API that @csmig started.** Nothing above needs
+  it. A preview stack an agent started is the agent's to restart and stop.
 
 ## Service request statuses — the seven
 
