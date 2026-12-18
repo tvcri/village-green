@@ -118,7 +118,7 @@ function toggleNotes (event, friendId) {
 </template>
 
 <style scoped>
-.person-friend-table { box-shadow: var(--box-shadow-card); border: 1px solid var(--color-border-default); }
+.person-friend-table { width: 100%; box-shadow: var(--box-shadow-card); border: 1px solid var(--color-border-default); }
 .activity-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .notes-icon { cursor: pointer; color: var(--color-text-dim); }
 .notes-popover { max-width: 24rem; white-space: pre-wrap; }
