@@ -13,6 +13,7 @@ import { flattenRoles } from '../../../shared/lib/roleStatus.js'
 import { deletePerson } from '../api/personApi.js'
 import { deleteVolunteerPause } from '../api/roleApi.js'
 import VolunteerPauseDialog from './VolunteerPauseDialog.vue'
+import PersonHistory from './PersonHistory.vue'
 import { PAUSE_TIME_ZONE, pauseState } from '../../../shared/lib/volunteerPause.js'
 import { todayCivilDateIn } from '../../../shared/lib/civilDate.js'
 import { useCurrentUser } from '../../../shared/composables/useCurrentUser.js'
@@ -188,6 +189,13 @@ function removePerson () {
         </template>
       </template>
     </PersonDetailCard>
+    <PersonHistory
+      v-if="person"
+      :person-id="String(person.personId ?? personId)"
+      :village-id="person.village?.villageId ?? null"
+      :has-member="hasMemberDetail"
+      :has-volunteer="hasVolunteerDetail"
+    />
     <VolunteerPauseDialog
       v-if="canWriteVolunteer && person"
       v-model:visible="pauseDialogOpen"

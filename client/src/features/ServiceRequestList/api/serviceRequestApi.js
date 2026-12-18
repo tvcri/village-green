@@ -21,8 +21,10 @@ export const getVillageServiceRequests = (villageId, { status, serviceDateStart,
 export const getServiceRequest = (serviceRequestId, projection = []) =>
   apiCall('getServiceRequest', { serviceRequestId, ...(projection.length && { projection }) })
 
-export const getServiceRequests = ({ status, villageId, hasNotifications, serviceDateStart, serviceDateEnd } = {}) => {
+export const getServiceRequests = ({ status, villageId, hasNotifications, serviceDateStart, serviceDateEnd, memberPersonId, volunteerPersonId } = {}) => {
   const params = {}
+  if (memberPersonId) params.memberPersonId = memberPersonId
+  if (volunteerPersonId) params.volunteerPersonId = volunteerPersonId
   if (status?.length) params.status = status
   if (villageId?.length) params.villageId = villageId
   if (hasNotifications === false) params.hasNotifications = false

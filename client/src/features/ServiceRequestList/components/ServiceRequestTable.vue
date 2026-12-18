@@ -25,7 +25,10 @@ const props = defineProps({
   // Initial serviceDate sort: 1 = ascending (soonest first), -1 = descending.
   // The lists default to ascending so upcoming work reads in the order it will
   // happen. Users can still re-sort by clicking a column header.
-  sortOrder: { type: Number, default: 1 }
+  sortOrder: { type: Number, default: 1 },
+  // The person page's History hides the column naming that person.
+  showMemberColumn: { type: Boolean, default: true },
+  showVolunteerColumn: { type: Boolean, default: true }
 })
 
 const emit = defineEmits(['row-click'])
@@ -172,8 +175,8 @@ const rowClass = computed(() => {
           <Tag :value="slotProps.data.status" :severity="getStatusSeverity(slotProps.data.status)" />
         </template>
       </Column>
-      <Column field="memberFullName" header="Member" sortable style="width: 15%"></Column>
-      <Column field="volunteerFullName" header="Volunteer" sortable style="width: 15%"></Column>
+      <Column v-if="showMemberColumn" field="memberFullName" header="Member" sortable style="width: 15%"></Column>
+      <Column v-if="showVolunteerColumn" field="volunteerFullName" header="Volunteer" sortable style="width: 15%"></Column>
       <Column field="firstCity" header="Destination" sortable style="width: 13%">
         <template #body="slotProps">{{ summarize(slotProps.data.destinations, 'city') }}</template>
       </Column>
@@ -181,7 +184,7 @@ const rowClass = computed(() => {
           
         <template #body="slotProps">{{ slotProps.data.displayNumber ?? '—' }}</template>
       </Column>
-      <Column header="Actions" style="width: 10%">
+      <Column v-if="$slots.actions" header="Actions" style="width: 10%">
         <template #body="slotProps">
           <div class="row-actions">
             <slot name="actions" :data="slotProps.data" />
@@ -203,8 +206,8 @@ const rowClass = computed(() => {
           <span class="status-badge" :data-status="request.status">{{ request.status ?? '—' }}</span>
         </div>
         <div class="card-row"><span class="label">#:</span><span>{{ request.displayNumber ?? '—' }}</span></div>
-        <div class="card-row"><span class="label">Member:</span><span>{{ request.memberFullName ?? '—' }}</span></div>
-        <div class="card-row"><span class="label">Volunteer:</span><span>{{ request.volunteerFullName ?? '—' }}</span></div>
+        <div v-if="showMemberColumn" class="card-row"><span class="label">Member:</span><span>{{ request.memberFullName ?? '—' }}</span></div>
+        <div v-if="showVolunteerColumn" class="card-row"><span class="label">Volunteer:</span><span>{{ request.volunteerFullName ?? '—' }}</span></div>
         <div class="card-row"><span class="label">Start:</span><span>{{ formatServiceDate(request.serviceDate, { weekday: true }) || '—' }}</span></div>
         <div class="card-row"><span class="label">City:</span><span>{{ summarize(request.destinations, 'city') || '—' }}</span></div>
       </div>
