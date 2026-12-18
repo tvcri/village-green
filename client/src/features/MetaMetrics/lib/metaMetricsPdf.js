@@ -106,7 +106,6 @@ export function metaPdfSections (sections) {
 export function srCards (strip) {
   const pct = (value, base) => (typeof value === 'number' ? `${value.toFixed(1)}% ${base}` : '')
   return [
-    { label: 'Villages', value: strip.villages.toLocaleString() },
     { label: 'Requests', value: strip.requests.toLocaleString() },
     { label: 'Completed', value: strip.completed.toLocaleString(), note: pct(strip.completedPct, strip.completedPctBase) },
     { label: 'Cancelled', value: strip.cancelled.toLocaleString(), note: pct(strip.cancelledPct, strip.cancelledPctBase) },

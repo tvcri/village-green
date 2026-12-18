@@ -110,12 +110,12 @@ const mountPage = () => render(MetaMetrics, {
   global: { plugins: [PrimeVue], stubs: { MetricsRangePicker: true } },
 })
 
-// Mount and wait for the payload to land. 'Villages' is the first summary-strip
+// Mount and wait for the payload to land. 'Requests' is the first summary-strip
 // card and only renders once `payload` is set, so it is the loaded-state signal
 // the other tests already key on.
 async function mountLoaded () {
   const utils = mountPage()
-  await waitFor(() => expect(screen.getByText('Villages')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('Requests')).toBeInTheDocument())
   return utils
 }
 
@@ -142,17 +142,17 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('MetaMetrics page shell', () => {
-  it('shows the five-card summary strip', async () => {
+  it('shows the four-card summary strip', async () => {
     getMetaMetrics.mockResolvedValue(PAYLOAD)
     const { container } = mountPage()
-    await waitFor(() => expect(screen.getByText('Villages')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Requests')).toBeInTheDocument())
     // Scoped to the strip: 'Completed'/'Cancelled'/'Unmatched' are also matrix-table
     // column headers, so a page-wide getByText would match more than one element.
-    // The strip's own five labels are the claim under test.
+    // The strip's own four labels are the claim under test.
     const strip = container.querySelector('.summary-strip')
     expect(strip).not.toBeNull()
     expect([...strip.querySelectorAll('.stat-label')].map(el => el.textContent))
-      .toEqual(['Villages', 'Requests', 'Completed', 'Cancelled', 'Unmatched'])
+      .toEqual(['Requests', 'Completed', 'Cancelled', 'Unmatched'])
   })
 
   it('states the counting rules under the title', async () => {
@@ -167,7 +167,7 @@ describe('MetaMetrics page shell', () => {
   it('renders no round-trip toggle', async () => {
     getMetaMetrics.mockResolvedValue(PAYLOAD)
     mountPage()
-    await waitFor(() => expect(screen.getByText('Villages')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Requests')).toBeInTheDocument())
     expect(screen.queryByLabelText(/round trip = 2 legs/i)).not.toBeInTheDocument()
   })
 

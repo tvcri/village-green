@@ -377,7 +377,6 @@ const stripGroups = computed(() => {
       label: PROGRAM_LABELS.sr,
       accent: 'sr',
       stats: [
-        { label: 'Villages', value: s.villages.toLocaleString() },
         { label: 'Requests', value: s.requests.toLocaleString() },
         { label: 'Completed', value: s.completed.toLocaleString(), note: pctNote(s.completedPct, s.completedPctBase) },
         { label: 'Cancelled', value: s.cancelled.toLocaleString(), note: pctNote(s.cancelledPct, s.cancelledPctBase) },

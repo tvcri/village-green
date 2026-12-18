@@ -50,6 +50,10 @@ describe('friendsStrip', () => {
     expect(s.map(x => x.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
     expect(s.map(x => x.value)).toEqual(['2', '2 h', '1', '1'])
   })
+  it('groups thousands in every count', () => {
+    const big = { totals: { reports: 1446, timeSpentMinutes: 81196, volunteersActive: 1020, membersContacted: 1550 } }
+    expect(friendsStrip(big).map(x => x.value)).toEqual(['1,446', '1,353 h 16 m', '1,020', '1,550'])
+  })
   it('handles an all-zero block', () => {
     expect(friendsStrip({ totals: totals0 }).map(x => x.value)).toEqual(['0', '0 m', '0', '0'])
   })

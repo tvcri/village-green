@@ -175,13 +175,13 @@ describe('Friendly Calls & Visits pages', () => {
 
   it('each page carries its own program\'s figures', () => {
     const r = report({ friendsStrip: FRIENDS_STRIP })
-    expect(stripCardsFor(r, 'sr').map(c => c.label)).toEqual(['Villages', 'Requests', 'Completed', 'Cancelled', 'Unmatched'])
+    expect(stripCardsFor(r, 'sr').map(c => c.label)).toEqual(['Requests', 'Completed', 'Cancelled', 'Unmatched'])
     expect(stripCardsFor(r, 'friends').map(c => c.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
     expect(stripCardsFor(report({ strip: null, friendsStrip: FRIENDS_STRIP }), null)[0].label).toBe('Reports')
   })
 
   it('keeps the outcome percentages with their bases', () => {
-    expect(srCards(report().strip)[4].note).toBe('7.3% of not cancelled')
+    expect(srCards(report().strip)[3].note).toBe('7.3% of not cancelled')
   })
 
   it('builds both programs, in both views', async () => {

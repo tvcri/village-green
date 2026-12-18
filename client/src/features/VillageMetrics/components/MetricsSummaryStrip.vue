@@ -7,8 +7,9 @@ defineProps({
     type: Array,
     required: true,
   },
-  // One group per row (Hub Metrics, whose Service Requests group has five
-  // tiles with percentages and does not fit beside the other).
+  // One group per row, tiles of equal width so the groups line up as columns
+  // (Hub Metrics, whose Service Requests tiles carry percentages and do not
+  // fit beside the other group).
   stacked: { type: Boolean, default: false },
 })
 
@@ -79,6 +80,9 @@ defineOptions({ name: 'MetricsSummaryStrip' })
 }
 .summary-strip.stacked .stat-group { flex-basis: 100%; }
 .summary-strip.stacked .group-label { width: 7.5rem; }
+/* Stacked groups line up as columns: equal tiles, not content-sized. A full
+   row is wide enough that four equal tiles fit every label and note. */
+.summary-strip.stacked .stat { flex: 1 1 0; }
 .accent-sr .group-label { color: var(--accent-sr); }
 .accent-friends .group-label { color: var(--accent-friends); }
 

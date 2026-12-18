@@ -34,10 +34,10 @@ export function formatMinutes (min) {
 export function friendsStrip (friends) {
   const t = friends.totals
   return [
-    { label: 'Reports', value: String(t.reports) },
+    { label: 'Reports', value: t.reports.toLocaleString('en-US') },
     { label: 'Time spent', value: formatMinutes(t.timeSpentMinutes) },
-    { label: 'Volunteers reporting', value: String(t.volunteersActive) },
-    { label: 'Members contacted', value: String(t.membersContacted) },
+    { label: 'Volunteers reporting', value: t.volunteersActive.toLocaleString('en-US') },
+    { label: 'Members contacted', value: t.membersContacted.toLocaleString('en-US') },
   ]
 }
 
