@@ -209,5 +209,10 @@ function removePerson () {
 <style scoped>
 .person-detail {
   padding: 2rem;
+  /* One centered column the card's width (PersonDetailCard caps it at
+     1100px), so the action row, card and History share both edges. */
+  box-sizing: content-box;
+  max-width: 1100px;
+  margin: 0 auto;
 }
 </style>
