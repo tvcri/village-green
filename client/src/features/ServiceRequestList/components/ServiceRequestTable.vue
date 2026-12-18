@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
+import Button from 'primevue/button'
 import TableFooter from '../../../components/TableFooter.vue'
 import { useAnalytics } from '../../../shared/composables/useAnalytics.js'
 import { useStatusSeverity } from '../../../shared/composables/useStatusSeverity.js'
@@ -25,7 +26,13 @@ const props = defineProps({
   // Initial serviceDate sort: 1 = ascending (soonest first), -1 = descending.
   // The lists default to ascending so upcoming work reads in the order it will
   // happen. Users can still re-sort by clicking a column header.
-  sortOrder: { type: Number, default: 1 }
+  sortOrder: { type: Number, default: 1 },
+  // The person page's History hides the column naming that person.
+  showMemberColumn: { type: Boolean, default: true },
+  showVolunteerColumn: { type: Boolean, default: true },
+  // Phone cards shown at first, with "Show more" adding as many again. null
+  // shows every card (the lists, which narrow by filters instead).
+  cardStep: { type: Number, default: null }
 })
 
 const emit = defineEmits(['row-click'])
@@ -114,6 +121,10 @@ const sortedRows = computed(() => {
     .sort(compareField(field, dir))
 })
 
+const cardCount = ref(props.cardStep)
+const cardRows = computed(() =>
+  cardCount.value == null ? sortedRows.value : sortedRows.value.slice(0, cardCount.value))
+
 const rowClass = computed(() => {
   const id = props.flashRowId
   return (row) => String(row.serviceRequestId) === String(id) ? 'row-flash' : null
@@ -172,8 +183,8 @@ const rowClass = computed(() => {
           <Tag :value="slotProps.data.status" :severity="getStatusSeverity(slotProps.data.status)" />
         </template>
       </Column>
-      <Column field="memberFullName" header="Member" sortable style="width: 15%"></Column>
-      <Column field="volunteerFullName" header="Volunteer" sortable style="width: 15%"></Column>
+      <Column v-if="showMemberColumn" field="memberFullName" header="Member" sortable style="width: 15%"></Column>
+      <Column v-if="showVolunteerColumn" field="volunteerFullName" header="Volunteer" sortable style="width: 15%"></Column>
       <Column field="firstCity" header="Destination" sortable style="width: 13%">
         <template #body="slotProps">{{ summarize(slotProps.data.destinations, 'city') }}</template>
       </Column>
@@ -181,7 +192,7 @@ const rowClass = computed(() => {
           
         <template #body="slotProps">{{ slotProps.data.displayNumber ?? '—' }}</template>
       </Column>
-      <Column header="Actions" style="width: 10%">
+      <Column v-if="$slots.actions" header="Actions" style="width: 10%">
         <template #body="slotProps">
           <div class="row-actions">
             <slot name="actions" :data="slotProps.data" />
@@ -192,7 +203,7 @@ const rowClass = computed(() => {
 
     <div class="request-cards mobile-only">
       <div
-        v-for="request in sortedRows"
+        v-for="request in cardRows"
         :key="request.serviceRequestId"
         class="request-card"
         :class="{ 'row-flash': String(request.serviceRequestId) === String(flashRowId) }"
@@ -203,11 +214,18 @@ const rowClass = computed(() => {
           <span class="status-badge" :data-status="request.status">{{ request.status ?? '—' }}</span>
         </div>
         <div class="card-row"><span class="label">#:</span><span>{{ request.displayNumber ?? '—' }}</span></div>
-        <div class="card-row"><span class="label">Member:</span><span>{{ request.memberFullName ?? '—' }}</span></div>
-        <div class="card-row"><span class="label">Volunteer:</span><span>{{ request.volunteerFullName ?? '—' }}</span></div>
+        <div v-if="showMemberColumn" class="card-row"><span class="label">Member:</span><span>{{ request.memberFullName ?? '—' }}</span></div>
+        <div v-if="showVolunteerColumn" class="card-row"><span class="label">Volunteer:</span><span>{{ request.volunteerFullName ?? '—' }}</span></div>
         <div class="card-row"><span class="label">Start:</span><span>{{ formatServiceDate(request.serviceDate, { weekday: true }) || '—' }}</span></div>
         <div class="card-row"><span class="label">City:</span><span>{{ summarize(request.destinations, 'city') || '—' }}</span></div>
       </div>
+      <Button
+        v-if="cardCount != null && cardRows.length < sortedRows.length"
+        :label="`Show more (${(sortedRows.length - cardRows.length).toLocaleString('en-US')} left)`"
+        text
+        data-testid="cards-show-more"
+        @click="cardCount += cardStep"
+      />
     </div>
   </div>
 </template>
