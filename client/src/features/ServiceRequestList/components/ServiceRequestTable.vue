@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
+import Button from 'primevue/button'
 import TableFooter from '../../../components/TableFooter.vue'
 import { useAnalytics } from '../../../shared/composables/useAnalytics.js'
 import { useStatusSeverity } from '../../../shared/composables/useStatusSeverity.js'
@@ -28,7 +29,10 @@ const props = defineProps({
   sortOrder: { type: Number, default: 1 },
   // The person page's History hides the column naming that person.
   showMemberColumn: { type: Boolean, default: true },
-  showVolunteerColumn: { type: Boolean, default: true }
+  showVolunteerColumn: { type: Boolean, default: true },
+  // Phone cards shown at first, with "Show more" adding as many again. null
+  // shows every card (the lists, which narrow by filters instead).
+  cardStep: { type: Number, default: null }
 })
 
 const emit = defineEmits(['row-click'])
@@ -117,6 +121,10 @@ const sortedRows = computed(() => {
     .sort(compareField(field, dir))
 })
 
+const cardCount = ref(props.cardStep)
+const cardRows = computed(() =>
+  cardCount.value == null ? sortedRows.value : sortedRows.value.slice(0, cardCount.value))
+
 const rowClass = computed(() => {
   const id = props.flashRowId
   return (row) => String(row.serviceRequestId) === String(id) ? 'row-flash' : null
@@ -195,7 +203,7 @@ const rowClass = computed(() => {
 
     <div class="request-cards mobile-only">
       <div
-        v-for="request in sortedRows"
+        v-for="request in cardRows"
         :key="request.serviceRequestId"
         class="request-card"
         :class="{ 'row-flash': String(request.serviceRequestId) === String(flashRowId) }"
@@ -211,6 +219,13 @@ const rowClass = computed(() => {
         <div class="card-row"><span class="label">Start:</span><span>{{ formatServiceDate(request.serviceDate, { weekday: true }) || '—' }}</span></div>
         <div class="card-row"><span class="label">City:</span><span>{{ summarize(request.destinations, 'city') || '—' }}</span></div>
       </div>
+      <Button
+        v-if="cardCount != null && cardRows.length < sortedRows.length"
+        :label="`Show more (${(sortedRows.length - cardRows.length).toLocaleString('en-US')} left)`"
+        text
+        data-testid="cards-show-more"
+        @click="cardCount += cardStep"
+      />
     </div>
   </div>
 </template>

@@ -126,6 +126,7 @@ function openRequest (event) {
         :sort-order="-1"
         :show-member-column="block.role !== 'member'"
         :show-volunteer-column="block.role !== 'volunteer'"
+        :card-step="10"
         @row-click="openRequest"
       />
       <PersonFriendTable v-else :rows="results[block.key].rows" :person-role="block.role" />
