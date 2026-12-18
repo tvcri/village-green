@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import { matrixColumns, matrixCells, matrixFooter } from '../lib/matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, sumRows, dotZeros } from '../lib/matrixTable.js'
 import { barSegments } from '../lib/barGeometry.js'
 
 const props = defineProps({
@@ -12,14 +12,31 @@ const props = defineProps({
   sort: { type: String, required: true },
   dir: { type: String, required: true },      // 'asc' | 'desc'
   dark: { type: Boolean, default: false },
+  // Friendly Calls & Visits options (see matrixTable.js): the Hub's own
+  // figures for the All Villages line, since its village rows overlap; no bar
+  // column where the series are not parts of one whole; the total column
+  // dropped or renamed; and a display formatter (time spent).
+  totalsRow: { type: Object, default: null },
+  showBars: { type: Boolean, default: true },
+  showTotal: { type: Boolean, default: true },
+  totalHeader: { type: String, default: null },
+  formatValue: { type: Function, default: undefined },
 })
 
 const emit = defineEmits(['update:sort'])
 
 defineOptions({ name: 'MetaMatrixTable' })
 
-const columns = computed(() => matrixColumns(props.series, props.view))
-const footer = computed(() => matrixFooter(props.rows, props.series, props.view))
+const columns = computed(() => matrixColumns(props.series, props.view,
+  { showTotal: props.showTotal, totalHeader: props.totalHeader }))
+// Counts read with thousands separators (1,446). A series' own format, or a
+// formatValue such as time spent, still wins. Sorting is untouched: the parent
+// sorts the raw rows before they reach here.
+const formatCount = v => (typeof v === 'number' ? v.toLocaleString('en-US') : v)
+const format = computed(() => props.formatValue ?? formatCount)
+
+const footer = computed(() => matrixFooter(props.rows, props.series, props.view,
+  { totalsRow: props.totalsRow, format: format.value }))
 
 // The totals line is the FIRST row of the table, by customer request. PrimeVue
 // renders a ColumnGroup footer into <tfoot> and offers no header-side
@@ -31,9 +48,12 @@ const footer = computed(() => matrixFooter(props.rows, props.series, props.view)
 // a `villageId` of null so `dataKey` stays unique and it cannot collide with a
 // real village.
 const TOTALS_ROW_ID = null
+// True zeros read as a dot (dotZeros), on the totals line as on the villages.
 const cells = computed(() => [
-  { ...footer.value, villageId: TOTALS_ROW_ID },
-  ...matrixCells(props.rows, props.series, props.view),
+  dotZeros({ ...footer.value, villageId: TOTALS_ROW_ID },
+    props.totalsRow ?? sumRows(props.rows, props.series), props.series),
+  ...matrixCells(props.rows, props.series, props.view, { format: format.value })
+    .map((cell, i) => dotZeros(cell, props.rows[i], props.series)),
 ])
 
 function isTotalsRow (data) {
@@ -63,13 +83,8 @@ function rowClass (data) {
 // preformatted strings ('64.0%'). Passing the row alone makes it its own
 // denominator, which is what a share bar wants.
 const totalsBar = computed(() => {
-  if (props.view !== 'percent') return null
-  const raw = { total: 0 }
-  for (const s of props.series) raw[s.key] = 0
-  for (const row of props.rows) {
-    raw.total += row.total
-    for (const s of props.series) raw[s.key] += row[s.key]
-  }
+  if (props.view !== 'percent' || !props.showBars) return null
+  const raw = props.totalsRow ?? sumRows(props.rows, props.series)
   const { segments, trackPct } = barSegments([raw], props.series, props.view)
   return { segments: segments[0], trackPct: trackPct[0] }
 })
@@ -149,6 +164,7 @@ function segTitle (seg) {
       dataKey="villageId"
       :rowClass="rowClass"
       class="meta-matrix-table"
+      :class="{ 'no-bars': !showBars }"
     >
       <Column
         v-for="(col, i) in columns"
@@ -172,7 +188,7 @@ function segTitle (seg) {
 
       <!-- The bar column. Not sortable and not exported: it is a rendering of
            the numbers in the same row, not a value of its own. -->
-      <Column headerClass="bar-head" bodyClass="bar-cell">
+      <Column v-if="showBars" headerClass="bar-head" bodyClass="bar-cell">
         <template #body="{ data }">
           <!-- One composed bar, on every tab and in both views. The series
                partition the row — three terminal fates, or the categories of a
@@ -248,6 +264,17 @@ function segTitle (seg) {
 .meta-matrix-table :deep(th.num-cell .p-datatable-column-header-content) {
   justify-content: flex-end;
 }
+
+/* Headers never wrap mid-word ("In-\nPerson"); with a bar column there is
+   room to spare. */
+.meta-matrix-table :deep(th.num-cell) { white-space: nowrap; }
+
+/* Without a bar, Activities carries ten numeric columns: they share the
+   width, and a long header ("Companionship") wraps between its swatch, label
+   and sort icon rather than pushing columns off the edge. */
+.meta-matrix-table.no-bars :deep(.num-cell) { width: auto; }
+.meta-matrix-table.no-bars :deep(th.num-cell) { white-space: normal; }
+.meta-matrix-table.no-bars :deep(th.num-cell .p-datatable-column-header-content) { flex-wrap: wrap; }
 
 /* The totals line, now the first BODY row rather than a <tfoot>. The 2px rule
    moves to the bottom edge so it still separates the total from the villages —

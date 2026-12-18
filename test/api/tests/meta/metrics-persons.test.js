@@ -15,11 +15,15 @@ const quahog = villages.quahog.id
 const innsmouth = villages.innsmouth.id
 
 const DROPPED_ACTIVE = 9080 // Quahog member, Dropped, one Completed request in range
-const DROPPED_IDLE = 9081 // Quahog member, Dropped, nothing in range
+const DROPPED_IDLE = 9081 // Quahog member, Dropped, no requests; one Friends contact (f1)
 const INACTIVE_DRIVER = 9082 // Innsmouth volunteer, inactive, drove a Quahog ride in range
-const INACTIVE_IDLE = 9083 // Quahog volunteer, inactive, nothing in range
+const INACTIVE_IDLE = 9083 // Quahog volunteer, inactive, no requests; one Friends report (f1)
+
+// Friendly Calls & Visits rows for the Friends columns (ids 69…, April).
+const F = { f1: '6900000000000000001', f2: '6900000000000000002', f3: '6900000000000000003' }
 
 async function cleanup (conn) {
+  await conn.query('DELETE FROM fcv_submission WHERE id IN (?)', [Object.values(F)])
   await conn.query('DELETE FROM service_request WHERE id BETWEEN 9080 AND 9089')
   await conn.query('DELETE FROM member WHERE id BETWEEN 9080 AND 9089')
   await conn.query('DELETE FROM volunteer WHERE id BETWEEN 9080 AND 9089')
@@ -57,6 +61,23 @@ before(() => withDb(async conn => {
   // Not Completed: never counted.
   await sr(9083, persons.quahogMember.id, persons.quahogVolunteer.id, 'Member cancelled', 'Ride: Medical Appnt', 'One Way', '2026-04-05')
   await sr(9084, persons.quahogMember.id, null, 'Hub cancelled', 'Tech Support', null, '2026-04-06')
+  const report = async (id, volunteer, members, minutes, held = null) => {
+    await conn.query(
+      `INSERT INTO fcv_submission (id, volunteerPersonId, visitDate, timeSpentMinutes, contactType,
+         activityTypes, notes, submittedAt, held)
+       VALUES (?, ?, '2026-04-10', ?, 'Phone', CAST('["companionship"]' AS JSON), 'Persons test', '2026-04-10 10:00:00', ?)`,
+      [id, volunteer, minutes, held])
+    for (const m of members) {
+      await conn.query('INSERT INTO fcv_submission_member (submissionId, memberPersonId) VALUES (?, ?)', [id, m])
+    }
+  }
+  // f1: the idle inactive Quahog volunteer calls two members: lists that
+  // volunteer, and each member gets a contact with the full 40 minutes.
+  await report(F.f1, INACTIVE_IDLE, [persons.quahogMember.id, DROPPED_IDLE], 40)
+  // f2: the active Quahog volunteer calls the Quahog member.
+  await report(F.f2, persons.quahogVolunteer.id, [persons.quahogMember.id], 25)
+  // f3: held, never counted.
+  await report(F.f3, persons.quahogVolunteer.id, [persons.quahogMember.id], 99, 'name')
 }))
 
 after(() => withDb(cleanup))
@@ -98,7 +119,8 @@ test('metrics persons: a dropped member with activity in range is listed', async
 })
 
 test('metrics persons: a dropped member with no activity in range is not listed', async () => {
-  const json = await board()
+  // March: DROPPED_IDLE has neither a request nor a Friends contact.
+  const { json } = await vgCall('getMetaMetricsPersons', { start: '2026-03-01', end: '2026-03-31' }, { token: tokens.users.board })
   assert.equal(byId(json.members).has(String(DROPPED_IDLE)), false)
 })
 
@@ -111,8 +133,34 @@ test('metrics persons: an inactive volunteer with activity in range is listed', 
 })
 
 test('metrics persons: an inactive volunteer with no activity in range is not listed', async () => {
-  const json = await board()
+  // March: INACTIVE_IDLE has neither a request nor a Friends report.
+  const { json } = await vgCall('getMetaMetricsPersons', { start: '2026-03-01', end: '2026-03-31' }, { token: tokens.users.board })
   assert.equal(byId(json.volunteers).has(String(INACTIVE_IDLE)), false)
+})
+
+test('metrics persons: Friends columns count reports and contacts, time per contact', async () => {
+  const json = await board()
+  const v = byId(json.volunteers).get(String(persons.quahogVolunteer.id))
+  assert.equal(v.reports, 1, 'f2 only; f3 is held')
+  assert.equal(v.timeSpentMinutes, 25)
+  const m = byId(json.members).get(String(persons.quahogMember.id))
+  assert.equal(m.contacts, 2)
+  assert.equal(m.timeSpentMinutes, 65)
+  const idle = byId(json.members).get(String(persons.innsmouthMember.id))
+  assert.equal(idle.contacts, 0)
+  assert.equal(idle.timeSpentMinutes, 0)
+})
+
+test('metrics persons: inactive people with Friends activity in range are listed', async () => {
+  const json = await board()
+  const v = byId(json.volunteers).get(String(INACTIVE_IDLE))
+  assert.ok(v, 'inactive volunteer with a Friends report missing')
+  assert.equal(v.count, 0)
+  assert.equal(v.reports, 1)
+  const m = byId(json.members).get(String(DROPPED_IDLE))
+  assert.ok(m, 'dropped member with a Friends contact missing')
+  assert.equal(m.contacts, 1)
+  assert.equal(m.timeSpentMinutes, 40)
 })
 
 test('metrics persons: only Completed requests in range count', async () => {

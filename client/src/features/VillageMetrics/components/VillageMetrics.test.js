@@ -104,7 +104,7 @@ const METRICS = {
 const ACTIVITY_CODES = ['companionship', 'activity', 'assistance', 'outdoors', 'outing', 'dining', 'wellness', 'pet', 'other']
 const ACTIVITY_AMOUNTS = { companionship: [3, 150], outing: [1, 60] }
 
-// 3 reports, 2 h 30 m: one In-Person (companionship + outing, 60 m), two Phone
+// 3 reports, 2h 30m: one In-Person (companionship + outing, 60m), two Phone
 // (companionship, 45 m each).
 const FRIENDS = {
   totals: { reports: 3, timeSpentMinutes: 150, volunteersActive: 2, membersContacted: 4 },
@@ -319,10 +319,10 @@ describe('VillageMetrics container', () => {
     const { container } = await renderLoaded()
     const memberTable = container.querySelectorAll('.metrics-people-table')[0]
     const rows = [...memberTable.querySelectorAll('tbody tr')].map(tr => [...tr.cells].map(td => td.textContent.trim()).filter(Boolean))
-    // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2 h 30 m
+    // Ada: 6 + 4 round trips = 10 completed, 3 contacts, 2h 30m
     expect(rows).toEqual([
-      ['Ada Member', '10', '3', '2 h 30 m'],
-      ['Cal Caller', '·', '2', '45 m'],
+      ['Ada Member', '10', '3', '2h 30m'],
+      ['Cal Caller', '·', '2', '45m'],
     ])
     expect(within(memberTable).getByText('Service Requests')).toBeTruthy()
     expect(within(memberTable).getByText('Friendly Calls & Visits')).toBeTruthy()
@@ -582,7 +582,7 @@ describe('VillageMetrics container', () => {
       const strip = container.querySelector('.summary-strip')
       expect(within(strip).getByText('Service Requests')).toBeTruthy()
       expect(within(strip).getByText('Friendly Calls & Visits')).toBeTruthy()
-      expect(within(strip).getByText('2 h 30 m')).toBeTruthy()
+      expect(within(strip).getByText('2h 30m')).toBeTruthy()
       expect(within(strip).getByText('Members contacted')).toBeTruthy()
       expect(screen.getByText('Hub-cancelled requests are excluded from Service Requests counts.')).toBeTruthy()
     })
@@ -650,9 +650,9 @@ describe('VillageMetrics container', () => {
       await fireEvent.click(document.getElementById('actMeasure'))
       await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Time spent' }))
       await waitFor(() => expect(screen.getByText('% of time')).toBeTruthy())
-      // Companionship 2 h 30 m; Outing 1 h of the 2 h 30 m total
-      expect(screen.getAllByText('2 h 30 m').length).toBeGreaterThan(1)
-      expect(screen.getAllByText('1 h').length).toBeGreaterThan(0)
+      // Companionship 2h 30m; Outing 1h of the 2h 30m total
+      expect(screen.getAllByText('2h 30m').length).toBeGreaterThan(1)
+      expect(screen.getAllByText('1h').length).toBeGreaterThan(0)
     })
 
     it('says so when a Friends chart has no reports', async () => {
@@ -794,7 +794,7 @@ describe('VillageMetrics container', () => {
       // Measure: Time spent on screen; the PDF still charts Reports
       await fireEvent.click(document.getElementById('ctMeasure'))
       await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Time spent' }))
-      await waitFor(() => expect(screen.getAllByText('1 h 30 m').length).toBeGreaterThan(0))
+      await waitFor(() => expect(screen.getAllByText('1h 30m').length).toBeGreaterThan(0))
       const report = await downloadPdf()
       expect(report.friends.views.contactTypes.rows.map(r => r.value)).toEqual([1, 2, 0])
     })

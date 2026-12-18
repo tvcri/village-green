@@ -4,13 +4,13 @@
 import { CONTACT_TYPES, ACTIVITY_TYPES, activityLabel } from '../../../shared/lib/fcvVocabulary.js'
 
 // Fixed color per category so colors stay stable as filters change.
-const CONTACT_COLORS = {
+export const CONTACT_COLORS = {
   'In-Person': '#22c55e',
   Phone: '#0ea5e9',
   Virtual: '#8b5cf6',
 }
 
-const ACTIVITY_COLORS = {
+export const ACTIVITY_COLORS = {
   companionship: '#0ea5e9',
   activity: '#22c55e',
   assistance: '#f59e0b',
@@ -22,22 +22,23 @@ const ACTIVITY_COLORS = {
   other: '#94a3b8',
 }
 
-// 0 -> '0 m', 45 -> '45 m', 60 -> '1 h', 2490 -> '41 h 30 m', 75000 -> '1,250 h'.
+// 0 -> '0m', 45 -> '45m', 60 -> '1h', 2490 -> '41h 30m', 75000 -> '1,250h'. No space
+// between number and unit, so a narrow cell wraps only between hours and minutes.
 export function formatMinutes (min) {
   const h = Math.floor(min / 60)
   const m = min % 60
-  if (h === 0) return `${m} m`
-  const hours = `${h.toLocaleString('en-US')} h`
-  return m === 0 ? hours : `${hours} ${m} m`
+  if (h === 0) return `${m}m`
+  const hours = `${h.toLocaleString('en-US')}h`
+  return m === 0 ? hours : `${hours} ${m}m`
 }
 
 export function friendsStrip (friends) {
   const t = friends.totals
   return [
-    { label: 'Reports', value: String(t.reports) },
+    { label: 'Reports', value: t.reports.toLocaleString('en-US') },
     { label: 'Time spent', value: formatMinutes(t.timeSpentMinutes) },
-    { label: 'Volunteers reporting', value: String(t.volunteersActive) },
-    { label: 'Members contacted', value: String(t.membersContacted) },
+    { label: 'Volunteers reporting', value: t.volunteersActive.toLocaleString('en-US') },
+    { label: 'Members contacted', value: t.membersContacted.toLocaleString('en-US') },
   ]
 }
 

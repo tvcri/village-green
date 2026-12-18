@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import '@testing-library/jest-dom/vitest'
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/vue'
+import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/vue'
 import { reactive } from 'vue'
 import PrimeVue from 'primevue/config'
 
@@ -49,6 +49,7 @@ import { getMetaMetrics, getMetaMetricsPersons } from '../api/metaMetricsApi.js'
 import { buildMetaMetricsPdf } from '../lib/metaMetricsPdf.js'
 import { downloadCsv } from '../../../shared/lib/csvUtils.js'
 import MetaMetrics from './MetaMetrics.vue'
+import { friendsFixture } from '../lib/friendsFixture.test-helper.js'
 
 // The bars live IN the table rows, so there is no chart to stub and no chart
 // props to inspect. These read the rendered DOM instead, which is a stronger
@@ -109,12 +110,12 @@ const mountPage = () => render(MetaMetrics, {
   global: { plugins: [PrimeVue], stubs: { MetricsRangePicker: true } },
 })
 
-// Mount and wait for the payload to land. 'Villages' is the first summary-strip
+// Mount and wait for the payload to land. 'Requests' is the first summary-strip
 // card and only renders once `payload` is set, so it is the loaded-state signal
 // the other tests already key on.
 async function mountLoaded () {
   const utils = mountPage()
-  await waitFor(() => expect(screen.getByText('Villages')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('Requests')).toBeInTheDocument())
   return utils
 }
 
@@ -141,17 +142,17 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('MetaMetrics page shell', () => {
-  it('shows the five-card summary strip', async () => {
+  it('shows the four-card summary strip', async () => {
     getMetaMetrics.mockResolvedValue(PAYLOAD)
     const { container } = mountPage()
-    await waitFor(() => expect(screen.getByText('Villages')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Requests')).toBeInTheDocument())
     // Scoped to the strip: 'Completed'/'Cancelled'/'Unmatched' are also matrix-table
     // column headers, so a page-wide getByText would match more than one element.
-    // The strip's own five labels are the claim under test.
+    // The strip's own four labels are the claim under test.
     const strip = container.querySelector('.summary-strip')
     expect(strip).not.toBeNull()
     expect([...strip.querySelectorAll('.stat-label')].map(el => el.textContent))
-      .toEqual(['Villages', 'Requests', 'Completed', 'Cancelled', 'Unmatched'])
+      .toEqual(['Requests', 'Completed', 'Cancelled', 'Unmatched'])
   })
 
   it('states the counting rules under the title', async () => {
@@ -166,7 +167,7 @@ describe('MetaMetrics page shell', () => {
   it('renders no round-trip toggle', async () => {
     getMetaMetrics.mockResolvedValue(PAYLOAD)
     mountPage()
-    await waitFor(() => expect(screen.getByText('Villages')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Requests')).toBeInTheDocument())
     expect(screen.queryByLabelText(/round trip = 2 legs/i)).not.toBeInTheDocument()
   })
 
@@ -499,9 +500,9 @@ describe('People tab', () => {
   const volunteerNames = (container) =>
     [...container.querySelectorAll('.people-volunteers tbody tr td:first-child .person-name')].map(td => td.textContent.trim())
 
-  it('offers a People tab', async () => {
-    await mountLoaded()
-    expect(screen.getByRole('tab', { name: 'People' })).toBeInTheDocument()
+  it('offers People on the program switch', async () => {
+    const { container } = await mountLoaded()
+    expect(within(container.querySelector('.program-switch')).getByRole('button', { name: 'People' })).toBeInTheDocument()
   })
 
   it('fetches nothing until a village is chosen, and says so', async () => {
@@ -645,5 +646,190 @@ describe('People tab', () => {
     await waitFor(() => expect(buildMetaMetricsPdf).toHaveBeenCalled())
     const keys = buildMetaMetricsPdf.mock.calls[0][0].sections.map(s => s.key)
     expect(keys).toEqual(['outcomes', 'categories', 'detail'])
+  })
+})
+
+// The friends block, with the same village ids and names as PAYLOAD.
+const WITH_FRIENDS = { ...PAYLOAD, friends: friendsFixture(['Warwick', 'Barrington']) }
+
+describe('Friendly Calls & Visits', () => {
+  const friendsQuery = (extra = {}) => ({ start: '2026-01-01', end: '2026-12-31', program: 'friends', ...extra })
+
+  beforeEach(() => { getMetaMetrics.mockResolvedValue(WITH_FRIENDS) })
+
+  it('shows one figures group per program, never a combined figure', async () => {
+    const { container } = await mountLoaded()
+    const groups = [...container.querySelectorAll('.stat-group')].map(g => g.getAttribute('aria-label'))
+    expect(groups).toEqual(['Service Requests', 'Friendly Calls & Visits'])
+    const friends = container.querySelector('.stat-group.accent-friends')
+    expect([...friends.querySelectorAll('.stat-label')].map(el => el.textContent))
+      .toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
+    expect(friends.textContent).toContain('2h 20m')
+  })
+
+  it('keeps the outcome percentages with their bases', async () => {
+    const { container } = await mountLoaded()
+    expect(container.querySelector('.stat-group.accent-sr').textContent).toMatch(/% of not cancelled/)
+  })
+
+  it('offers three programs on the switch', async () => {
+    const { container } = await mountLoaded()
+    const sw = container.querySelector('.program-switch')
+    expect([...sw.querySelectorAll('button')].map(b => b.textContent.trim()))
+      .toEqual(['Service Requests', 'Friendly Calls & Visits', 'People'])
+  })
+
+  it('switching program writes ?program and its first tab', async () => {
+    await mountLoaded()
+    await fireEvent.click(screen.getByRole('button', { name: 'Friendly Calls & Visits' }))
+    expect(mockRouter.replace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ program: 'friends', tab: 'summary' }) })
+  })
+
+  it('lands an old ?tab=categories link on Service Requests, Categories', async () => {
+    mockRoute.query = { start: '2026-01-01', end: '2026-12-31', tab: 'categories' }
+    await mountLoaded()
+    expect(screen.getByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('Summary lists each village with its own figures under the Hub line', async () => {
+    mockRoute.query = friendsQuery()
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(villageOrder(container)).toEqual(['Barrington', 'Warwick']))
+    const totals = container.querySelector('.meta-matrix-table tr.totals-row').textContent
+    expect(totals).toContain('All Villages')
+    expect(totals).toContain('2h 20m')
+    expect(villageRows(container)[0].textContent).toContain('2h 20m')
+    // No bar column and no Counts | Percent on Summary.
+    expect(container.querySelector('.bar-track')).toBeNull()
+    expect(screen.queryByText('Percent')).toBeNull()
+  })
+
+  it('says when the rows add up to more than the Hub', async () => {
+    mockRoute.query = friendsQuery()
+    await mountLoaded()
+    expect(screen.getByText(/so the rows add up to 5 reports, not 3\./)).toBeInTheDocument()
+  })
+
+  it('Contact Types draws bars and filters by activity', async () => {
+    mockRoute.query = friendsQuery({ tab: 'contact-types' })
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(container.querySelector('.bar-track')).not.toBeNull())
+    expect(screen.getByText('Percent')).toBeInTheDocument()
+    const totals = () => container.querySelector('tr.totals-row').textContent
+    expect(totals()).toMatch(/All Villages\s*1\s*2\s*·\s*3/)
+  })
+
+  it('Activities has no bars and a Reports column', async () => {
+    mockRoute.query = friendsQuery({ tab: 'activities' })
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(villageRows(container).length).toBe(2))
+    expect(container.querySelector('.bar-track')).toBeNull()
+    const headers = [...container.querySelectorAll('.meta-matrix-table thead th')].map(th => th.textContent.trim())
+    expect(headers[1]).toBe('Companionship')
+    expect(headers.at(-1)).toBe('Reports')
+  })
+
+  it('downloads a Friends CSV in minutes, without the totals line', async () => {
+    mockRoute.query = friendsQuery()
+    await mountLoaded()
+    await fireEvent.click(screen.getByText('Download CSV'))
+    const [csv, filename] = downloadCsv.mock.calls[0]
+    expect(csv.split(/\r?\n/)[0]).toBe('Village,Reports,Time spent (minutes),Volunteers reporting,Members contacted')
+    expect(csv).toContain('Barrington,3,140,1,1')
+    expect(csv).not.toContain('All Villages')
+    expect(filename).toBe('tvcri-friends-summary-counts-2026-01-01-2026-12-31.csv')
+  })
+
+  it('puts both programs in the PDF', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    await mountLoaded()
+    await fireEvent.click(screen.getByText(/download pdf/i))
+    await waitFor(() => expect(buildMetaMetricsPdf).toHaveBeenCalled())
+    const report = buildMetaMetricsPdf.mock.calls[0][0]
+    expect(report.sections.map(s => `${s.program}:${s.key}`)).toEqual([
+      'sr:outcomes', 'sr:categories', 'sr:detail', 'friends:summary', 'friends:contact-types', 'friends:activities',
+    ])
+    const summary = report.sections.find(s => s.key === 'summary')
+    expect(summary.totalsRow.reports).toBe(3)
+    expect(summary.overlap).toMatch(/5 reports, not 3/)
+    expect(report.friendsStrip.map(x => x.label)).toContain('Members contacted')
+  })
+
+  it('a caller without sr:read gets only Friendly Calls & Visits and People', async () => {
+    getMetaMetrics.mockResolvedValue({ range: PAYLOAD.range, friends: WITH_FRIENDS.friends })
+    mockRoute.query = { start: '2026-01-01', end: '2026-12-31' }
+    const utils = mountPage()
+    await waitFor(() => expect(screen.getByText('Reports', { selector: '.stat-label' })).toBeInTheDocument())
+    const sw = utils.container.querySelector('.program-switch')
+    expect([...sw.querySelectorAll('button')].map(b => b.textContent.trim())).toEqual(['Friendly Calls & Visits', 'People'])
+    expect(screen.queryByText(/hub-cancelled/i)).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+describe('People with Friendly Calls & Visits', () => {
+  const PERSONS_FRIENDS = {
+    ...PERSONS,
+    members: PERSONS.members.map((m, i) => ({ ...m, contacts: i === 0 ? 4 : 0, timeSpentMinutes: i === 0 ? 150 : 0 })),
+    volunteers: PERSONS.volunteers.map((v, i) => ({ ...v, reports: i === 1 ? 2 : 0, timeSpentMinutes: i === 1 ? 45 : 0 })),
+  }
+  const query = (extra = {}) => ({ start: '2026-01-01', end: '2026-12-31', program: 'people', village: 'all', ...extra })
+  const memberNames = (container) =>
+    [...container.querySelectorAll('.people-members tbody tr td:first-child .person-name')].map(td => td.textContent.trim())
+
+  beforeEach(() => { getMetaMetricsPersons.mockResolvedValue(PERSONS_FRIENDS) })
+
+  it('adds Contacts, Reports and Time spent under the program names', async () => {
+    mockRoute.query = query()
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(container.querySelector('.people-members tbody tr')).not.toBeNull())
+    const members = container.querySelector('.people-members')
+    expect(members.textContent).toContain('Friendly Calls & Visits')
+    expect([...members.querySelectorAll('thead tr:last-child th')].map(th => th.textContent.trim()))
+      .toEqual(['Member', 'Village', 'Completed', 'Contacts', 'Time spent'])
+    expect(container.querySelector('.people-volunteers thead tr:last-child').textContent).toContain('Reports')
+    expect(members.textContent).toContain('2h 30m')
+  })
+
+  it('shows a middle dot where a person has no activity in a column', async () => {
+    mockRoute.query = query()
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(container.querySelector('.people-members tbody tr')).not.toBeNull())
+    const cellsOf = name => [...container.querySelectorAll('.people-members tbody tr')]
+      .find(tr => tr.textContent.includes(name))
+      .querySelectorAll('td.count-col')
+    // Idle, Ida: no completed requests, but Friends contacts.
+    const ida = [...cellsOf('Idle, Ida')].map(td => td.textContent.trim())
+    expect(ida[0]).toBe('·')
+    expect(ida[1]).not.toBe('·')
+    expect(ida).not.toContain('0')
+  })
+
+  it('"0" completed and "None" find people with neither', async () => {
+    mockRoute.query = query({ activity: '0', friends: 'none' })
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(container.querySelector('.people-members tbody tr')).not.toBeNull())
+    // Idle, Ida has 0 completed but 4 contacts: excluded.
+    expect(memberNames(container)).toEqual([])
+    mockRoute.query = query({ activity: '0', friends: 'some' })
+    await waitFor(() => expect(memberNames(container)).toEqual(['Idle, Ida']))
+  })
+
+  it('writes the Friends filter to the URL', async () => {
+    mockRoute.query = query()
+    await mountLoaded()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Some' })).toBeInTheDocument())
+    await fireEvent.click(screen.getByRole('button', { name: 'Some' }))
+    expect(mockRouter.replace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ friends: 'some' }) })
+  })
+
+  it('hides the Friends filter and columns without friend:read', async () => {
+    getMetaMetricsPersons.mockResolvedValue(PERSONS)
+    mockRoute.query = query()
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(container.querySelector('.people-members tbody tr')).not.toBeNull())
+    expect(screen.queryByRole('button', { name: 'None' })).toBeNull()
+    expect(container.querySelector('.people-members').textContent).not.toContain('Contacts')
   })
 })

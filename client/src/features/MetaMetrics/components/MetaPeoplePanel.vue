@@ -6,7 +6,7 @@ import SelectButton from 'primevue/selectbutton'
 import { useToast } from 'primevue/usetoast'
 import MetaPeopleTable from './MetaPeopleTable.vue'
 import { getMetaMetricsPersons } from '../api/metaMetricsApi.js'
-import { ACTIVITY_OPTIONS, ACTIVITY_VALUES, completedCount, inActivity, peopleCsvFilename } from '../lib/peopleRows.js'
+import { ACTIVITY_OPTIONS, ACTIVITY_VALUES, FRIENDS_OPTIONS, FRIENDS_VALUES, completedCount, inActivity, inFriends, peopleCsvFilename } from '../lib/peopleRows.js'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 
 const props = defineProps({
@@ -44,6 +44,14 @@ const activity = computed({
   },
 })
 
+const friendsFilter = computed({
+  get: () => (FRIENDS_VALUES.includes(route.query.friends) ? route.query.friends : 'all'),
+  set: (value) => {
+    if (!FRIENDS_VALUES.includes(value)) return
+    router.replace({ query: { ...route.query, friends: value } })
+  },
+})
+
 let toast = null
 onMounted(() => { toast = useToast() })
 
@@ -66,7 +74,12 @@ const { state: payload, isLoading, execute } = useAsyncState(
 const fetchKey = computed(() => (village.value ? `${props.start}|${props.end}|${village.value}` : ''))
 watch(fetchKey, (key) => { if (key) execute() }, { immediate: true })
 
-const filtered = (rows) => (rows ?? []).filter(r => inActivity(completedCount(r), activity.value))
+// The API sends the Friends columns only with friend:read.
+const showFriends = computed(() => [...(payload.value?.members ?? []), ...(payload.value?.volunteers ?? [])]
+  .some(r => 'timeSpentMinutes' in r))
+
+const filtered = (rows) => (rows ?? []).filter(r => inActivity(completedCount(r), activity.value) &&
+  (!showFriends.value || inFriends(r, friendsFilter.value)))
 const members = computed(() => filtered(payload.value?.members))
 const volunteers = computed(() => filtered(payload.value?.volunteers))
 const showVillage = computed(() => village.value === 'all')
@@ -75,6 +88,7 @@ const csvName = (list) => peopleCsvFilename({
   villageName: village.value === 'all' ? 'All villages' : villageNames.value.get(village.value),
   list,
   activity: activity.value,
+  friends: showFriends.value ? friendsFilter.value : 'all',
   start: props.start,
   end: props.end,
 })
@@ -102,22 +116,39 @@ const csvName = (list) => peopleCsvFilename({
         :allowEmpty="false"
         aria-label="Completed requests"
       />
+      <template v-if="showFriends">
+        <span class="filter-label">Friendly Calls &amp; Visits</span>
+        <SelectButton
+          v-model="friendsFilter"
+          :options="FRIENDS_OPTIONS"
+          optionLabel="label"
+          optionValue="value"
+          :allowEmpty="false"
+          aria-label="Friendly Calls & Visits"
+        />
+      </template>
     </div>
     <p class="people-note">
       Completed requests in this range; round-trip rides count as two.
+      <template v-if="showFriends">
+        Friendly Calls &amp; Visits: a volunteer's reports or a member's
+        contacts, with the time spent.
+      </template>
       Everyone active is listed. People no longer active appear only if they
-      completed something in this range.
+      had activity in this range.
     </p>
 
     <p v-if="!village" class="notice">Choose a village, or All villages, to list its people.</p>
     <p v-else-if="isLoading" class="notice">Loading people…</p>
 
-    <div v-else-if="payload" class="people-grid">
+    <!-- Side by side with one count column; stacked with the Friends columns,
+         where half the width leaves no room for a name. -->
+    <div v-else-if="payload" class="people-grid" :class="{ stacked: showFriends }">
       <section class="people-members">
-        <MetaPeopleTable title="Members" :rows="members" nameHeader="Member" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('members')" />
+        <MetaPeopleTable title="Members" :rows="members" nameHeader="Member" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('members')" :friendsHeader="showFriends ? 'Contacts' : null" />
       </section>
       <section class="people-volunteers">
-        <MetaPeopleTable title="Volunteers" :rows="volunteers" nameHeader="Volunteer" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('volunteers')" />
+        <MetaPeopleTable title="Volunteers" :rows="volunteers" nameHeader="Volunteer" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('volunteers')" :friendsHeader="showFriends ? 'Reports' : null" />
       </section>
     </div>
   </div>
@@ -146,6 +177,8 @@ const csvName = (list) => peopleCsvFilename({
   gap: 1.5rem;
   align-items: start;
 }
+
+.people-grid.stacked { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 900px) {
   .people-grid { grid-template-columns: minmax(0, 1fr); }

@@ -23,7 +23,8 @@ const props = defineProps({
 
 defineEmits(['update:sort'])
 
-defineOptions({ name: 'MetaOutcomesCard' })
+// Anything else (totalsRow, showBars, …) is for the table, not the card.
+defineOptions({ name: 'MetaOutcomesCard', inheritAttrs: false })
 
 const hasRows = computed(() => props.rows.length > 0)
 
@@ -36,6 +37,7 @@ const hasRows = computed(() => props.rows.length > 0)
            beside each outcome name, so a second key above the table would
            repeat itself. -->
       <MetaMatrixTable
+        v-bind="$attrs"
         :rows="rows"
         :series="series"
         :view="view"

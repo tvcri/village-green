@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { matrixColumns, matrixCells, matrixFooter, metaCsvFilename, metaPdfFilename } from './matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, metaCsvFilename, metaPdfFilename, dotZeros, ZERO_MARK } from './matrixTable.js'
 import { STATUS_SERIES } from './reduceCells.js'
 
 const ROWS = [
@@ -62,6 +62,25 @@ describe('matrixFooter', () => {
   })
 })
 
+describe('dotZeros', () => {
+  const row = { villageId: '3', villageName: 'Empty Harbor', completed: 0, cancelled: 1, unmatched: 0, total: 1 }
+  it('marks a true zero with a middle dot, in counts', () => {
+    const [cell] = matrixCells([row], STATUS_SERIES, 'counts')
+    expect(dotZeros(cell, row, STATUS_SERIES)).toMatchObject({ completed: ZERO_MARK, cancelled: 1, unmatched: ZERO_MARK, total: 1 })
+    expect(ZERO_MARK).toBe('·')
+  })
+  it('marks a true zero in percent, but keeps a share that only rounds to 0.0%', () => {
+    const tiny = { villageId: '4', villageName: 'Big', completed: 9999, cancelled: 1, unmatched: 0, total: 10000 }
+    const [cell] = matrixCells([tiny], STATUS_SERIES, 'percent')
+    expect(dotZeros(cell, tiny, STATUS_SERIES)).toMatchObject({ cancelled: '0.0%', unmatched: ZERO_MARK })
+  })
+  it('marks a zero total and leaves the village name alone', () => {
+    const none = { villageId: '5', villageName: 'South', completed: 0, cancelled: 0, unmatched: 0, total: 0 }
+    const [cell] = matrixCells([none], STATUS_SERIES, 'counts')
+    expect(dotZeros(cell, none, STATUS_SERIES)).toEqual({ villageId: '5', villageName: 'South', completed: '·', cancelled: '·', unmatched: '·', total: '·' })
+  })
+})
+
 describe('metaCsvFilename', () => {
   it('carries tab, view and range', () => {
     expect(metaCsvFilename({ tab: 'outcomes', view: 'percent', start: '2026-01-01', end: '2026-08-21' }))
@@ -114,5 +133,46 @@ describe('shortLabel', () => {
   it('keeps the full label as the CSV header, where width is not a constraint', () => {
     expect(matrixColumns(SERIES, 'counts', { full: true }).map(c => c.header))
       .toEqual(['Village', 'Rides', 'Home Help', 'Total'])
+  })
+})
+
+describe('matrix options for the Friendly Calls & Visits tables', () => {
+  const SERIES = [
+    { key: 'reports', label: 'Reports' },
+    { key: 'timeSpentMinutes', label: 'Time spent', csvLabel: 'Time spent (minutes)', format: m => `${m} min` },
+  ]
+  const ROWS2 = [
+    { villageId: '1', villageName: 'Quahog', reports: 2, timeSpentMinutes: 120, total: 2 },
+    { villageId: '2', villageName: 'Innsmouth', reports: 3, timeSpentMinutes: 140, total: 3 },
+  ]
+
+  it('drops the total column and renames it on request', () => {
+    expect(matrixColumns(SERIES, 'counts', { showTotal: false }).map(c => c.header))
+      .toEqual(['Village', 'Reports', 'Time spent'])
+    expect(matrixColumns(SERIES, 'percent', { totalHeader: 'Time spent' }).at(-1).header).toBe('Time spent')
+  })
+
+  it('uses the CSV label for full headers', () => {
+    expect(matrixColumns(SERIES, 'counts', { full: true, showTotal: false }).map(c => c.header))
+      .toEqual(['Village', 'Reports', 'Time spent (minutes)'])
+  })
+
+  it('formats with the series formatter, then the table formatter', () => {
+    const [first] = matrixCells(ROWS2, SERIES, 'counts', { format: n => `#${n}` })
+    expect(first).toMatchObject({ reports: '#2', timeSpentMinutes: '120 min', total: '#2' })
+  })
+
+  it('leaves numbers raw for the CSV', () => {
+    const [first] = matrixCells(ROWS2, SERIES, 'counts', { format: n => `#${n}`, raw: true })
+    expect(first.total).toBe(2)
+    expect(first.timeSpentMinutes).toBe(120)
+  })
+
+  it('takes the totals line from a supplied row rather than summing', () => {
+    const hub = { reports: 4, timeSpentMinutes: 200, total: 4 }
+    expect(matrixFooter(ROWS2, SERIES, 'counts', { totalsRow: hub }))
+      .toMatchObject({ villageName: 'All Villages', reports: 4, timeSpentMinutes: '200 min', total: 4 })
+    expect(matrixFooter(ROWS2, SERIES, 'percent', { totalsRow: hub }))
+      .toMatchObject({ reports: '100.0%', total: 4 })
   })
 })

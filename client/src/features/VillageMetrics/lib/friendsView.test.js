@@ -36,11 +36,11 @@ const innsmouth = {
 
 describe('formatMinutes', () => {
   it('reads h and m, dropping zero parts', () => {
-    expect(formatMinutes(0)).toBe('0 m')
-    expect(formatMinutes(45)).toBe('45 m')
-    expect(formatMinutes(60)).toBe('1 h')
-    expect(formatMinutes(2490)).toBe('41 h 30 m')
-    expect(formatMinutes(75000)).toBe('1,250 h')
+    expect(formatMinutes(0)).toBe('0m')
+    expect(formatMinutes(45)).toBe('45m')
+    expect(formatMinutes(60)).toBe('1h')
+    expect(formatMinutes(2490)).toBe('41h 30m')
+    expect(formatMinutes(75000)).toBe('1,250h')
   })
 })
 
@@ -48,10 +48,14 @@ describe('friendsStrip', () => {
   it('lists the four figures in order, time formatted', () => {
     const s = friendsStrip(quahog)
     expect(s.map(x => x.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
-    expect(s.map(x => x.value)).toEqual(['2', '2 h', '1', '1'])
+    expect(s.map(x => x.value)).toEqual(['2', '2h', '1', '1'])
+  })
+  it('groups thousands in every count', () => {
+    const big = { totals: { reports: 1446, timeSpentMinutes: 81196, volunteersActive: 1020, membersContacted: 1550 } }
+    expect(friendsStrip(big).map(x => x.value)).toEqual(['1,446', '1,353h 16m', '1,020', '1,550'])
   })
   it('handles an all-zero block', () => {
-    expect(friendsStrip({ totals: totals0 }).map(x => x.value)).toEqual(['0', '0 m', '0', '0'])
+    expect(friendsStrip({ totals: totals0 }).map(x => x.value)).toEqual(['0', '0m', '0', '0'])
   })
 })
 
@@ -64,7 +68,7 @@ describe('contactTypeChart', () => {
   it('one activity reads cells, time displayed formatted', () => {
     const { rows } = contactTypeChart(quahog, 'outing', 'time')
     expect(rows.map(r => [r.label, r.value, r.pct, r.display])).toEqual([
-      ['In-Person', 90, 1, '1 h 30 m'], ['Phone', 0, 0, '0 m'], ['Virtual', 0, 0, '0 m'],
+      ['In-Person', 90, 1, '1h 30m'], ['Phone', 0, 0, '0m'], ['Virtual', 0, 0, '0m'],
     ])
   })
   it('keeps one color per contact type', () => {
@@ -78,7 +82,7 @@ describe('activityChart', () => {
   it('all contact types: total from totals, pct overlaps past 1', () => {
     const c = activityChart(innsmouth, 'all', 'time')
     expect(c.total).toBe(140)
-    expect(c.rows[0]).toMatchObject({ label: 'Companionship', value: 120, pct: 120 / 140, display: '2 h' })
+    expect(c.rows[0]).toMatchObject({ label: 'Companionship', value: 120, pct: 120 / 140, display: '2h' })
     expect(c.rows.reduce((s, r) => s + r.pct, 0)).toBeGreaterThan(1)
     expect(c.slices.map(s => s.label)).toEqual(['Companionship', 'Outing', 'Wellness'])
   })

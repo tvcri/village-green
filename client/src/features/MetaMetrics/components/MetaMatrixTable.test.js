@@ -74,6 +74,30 @@ describe('MetaMatrixTable', () => {
     expect(emitted()['update:sort'][0][0]).toMatchObject({ sort: 'unmatched' })
   })
 
+  it('groups thousands in counts, on the totals line and the village rows', () => {
+    const { container } = mountTable({ rows: [
+      { villageId: '1', villageName: 'Barrington', completed: 1432, cancelled: 344, unmatched: 2, total: 1778 },
+      { villageId: '2', villageName: 'Warwick', completed: 668, cancelled: 200, unmatched: 216, total: 1084 },
+    ] })
+    const text = r => [...r.querySelectorAll('td')].map(td => td.textContent.trim()).filter(Boolean).join(' ')
+    expect(text(container.querySelector('tr.totals-row'))).toBe('All Villages 2,100 544 218 2,862')
+    expect(text(villageRows(container)[0])).toBe('Barrington 1,432 344 2 1,778')
+  })
+
+  it('shows a middle dot for a true zero, on the totals line too', () => {
+    const { container } = mountTable({ rows: [
+      { villageId: '1', villageName: 'Barrington', completed: 5, cancelled: 0, unmatched: 0, total: 5 },
+    ] })
+    const text = r => [...r.querySelectorAll('td')].map(td => td.textContent.trim()).filter(Boolean).join(' ')
+    expect(text(container.querySelector('tr.totals-row'))).toBe('All Villages 5 · · 5')
+    expect(text(villageRows(container)[0])).toBe('Barrington 5 · · 5')
+  })
+
+  it('keeps a formatValue over the count format', () => {
+    mountTable({ formatValue: v => `${v} min` })
+    expect(screen.getByText('712 min')).toBeInTheDocument()
+  })
+
   it('renders the totals line in counts view', () => {
     mountTable({ view: 'counts' })
     expect(screen.getByText('712')).toBeInTheDocument()
