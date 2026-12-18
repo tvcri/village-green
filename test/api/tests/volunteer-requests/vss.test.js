@@ -349,7 +349,7 @@ test('a Pending vssJoe volunteer row loses VSS access', async () => {
   }
 })
 
-// ---- a pause blocks coordinator assignment, never self sign-up (spec 4.2) ----
+// ---- a pause never blocks self sign-up ----
 
 test('a paused volunteer can still sign themselves up', async () => {
   const id = await openRequest()

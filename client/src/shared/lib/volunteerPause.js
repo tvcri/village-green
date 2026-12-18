@@ -1,17 +1,16 @@
 // Volunteer pause rules. Dates are civil 'YYYY-MM-DD' strings: compared
 // lexicographically, formatted by splitting, never parsed into a Date.
-// pauseCovers mirrors findCoveringPause's SQL and pauseSentence the function of
-// the same name, both in api/source/service/volunteerPause.js; keep them identical.
+// A pause only stops the open-request emails; it never blocks assigning the
+// volunteer to a request, so these helpers drive display only.
 
 // User-facing pause wording lives here and nowhere else in the client, so a
-// copy change is one edit. The sentence must stay identical to PAUSE_WORDING
-// in api/source/service/volunteerPause.js (one pinned test on each side).
+// copy change is one edit.
 export const PAUSE_WORDING = {
   tag: 'Email paused',
   sentence: (displayName) => `Service email for ${displayName} is paused`,
 }
 
-// The zone the server computes "today" in for pause rules.
+// The zone "today" is judged in for pause display, as in the email sidecar.
 export const PAUSE_TIME_ZONE = 'America/New_York'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

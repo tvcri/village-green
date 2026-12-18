@@ -1173,127 +1173,97 @@ describe('volunteer pause on the request form', () => {
   const option = (vm, id) => vm.allVolunteerOptions.find(o => o.value === id)
   const saveButton = () => screen.getByText(/^Save/).closest('button')
 
-  it('a volunteer paused on the chosen date is listed but disabled', async () => {
+  // A pause only stops the open-request emails: a paused volunteer stays
+  // assignable, with a tag in the list and a warning that never blocks Save.
+  it('a volunteer paused on the chosen date is tagged and still selectable', async () => {
     const vm = await mountCreateWithVolunteers()
     vm.form.serviceDate = new Date(2030, 2, 10)
-    await waitFor(() => expect(option(vm, '9').disabled).toBe(true))
-    expect(option(vm, '9').pauseLabel).toBe(`${PAUSE_WORDING.tag} Mar 1–15`)
-    expect(option(vm, '11').disabled).toBe(false)
+    await waitFor(() => expect(option(vm, '9').pauseLabel).toBe(`${PAUSE_WORDING.tag} Mar 1–15`))
+    expect(option(vm, '9').disabled).toBeUndefined()
+    expect(option(vm, '10').disabled).toBeUndefined()
   })
 
-  it('a date outside the pause leaves the volunteer selectable', async () => {
-    const vm = await mountCreateWithVolunteers()
-    vm.form.serviceDate = new Date(2030, 2, 16)
-    await waitFor(() => expect(option(vm, '9').disabled).toBe(false))
-  })
-
-  it('a no-end pause is disabled before a date is chosen', async () => {
-    const vm = await mountCreateWithVolunteers()
-    expect(option(vm, '10').disabled).toBe(true)
-    expect(option(vm, '9').disabled).toBe(false)
-  })
-
-  it('a no-end pause that starts later stays selectable before a date is chosen', async () => {
+  it('a no-end pause that starts later is tagged from its start', async () => {
     const { getVillageVolunteers } = await import('../../VolunteerList/api/volunteerApi.js')
     getVillageVolunteers.mockResolvedValue([
       { personId: '9', personFullName: 'Example, Pat', displayName: 'Pat Example', pause: { startDate: '2030-03-01', endDate: null, scope: 'all' } },
-      { personId: '10', personFullName: 'Sample, Sam', displayName: 'Sam Sample', pause: { startDate: '2030-01-01', endDate: null, scope: 'all' } },
+      { personId: '10', personFullName: 'Sample, Sam', displayName: 'Sam Sample', pause: null },
       { personId: '11', personFullName: 'Other, Olive', displayName: 'Olive Other', pause: null }
     ])
     const vm = await mountCreateWithVolunteers()
-    expect(option(vm, '9').disabled).toBe(false)
     expect(option(vm, '9').pauseLabel).toBe(`${PAUSE_WORDING.tag} from Mar 1`)
-    expect(option(vm, '10').disabled).toBe(true)
   })
 
-  it('choosing a covered date after the volunteer shows the error and disables Save', async () => {
+  it('a covered date shows the warning and leaves Save enabled', async () => {
     const vm = await mountCreateWithVolunteers()
     vm.form.memberPersonId = '7'
     vm.form.serviceName = 'Errand: Shopping'
     vm.form.serviceDate = new Date(2030, 2, 20)
     vm.selectedVolunteer = option(vm, '9')
     await waitFor(() => expect(saveButton().disabled).toBe(false))
-    expect(vm.pauseConflict).toBeNull()
+    expect(vm.pauseNotice).toBeNull()
 
     vm.form.serviceDate = new Date(2030, 2, 10)
-    await waitFor(() => expect(screen.getByTestId('pause-conflict')).toBeTruthy())
-    expect(saveButton().disabled).toBe(true)
-  })
-
-  it('choosing the volunteer after a covered date is impossible', async () => {
-    const vm = await mountCreateWithVolunteers()
-    vm.form.serviceDate = new Date(2030, 2, 10)
-    await waitFor(() => expect(option(vm, '9').disabled).toBe(true))
-    expect(vm.pauseConflict).toBeNull()
-  })
-
-  it('changing the date out of the pause clears the error', async () => {
-    const vm = await mountCreateWithVolunteers()
-    vm.form.memberPersonId = '7'
-    vm.form.serviceName = 'Errand: Shopping'
-    vm.selectedVolunteer = option(vm, '9')
-    vm.form.serviceDate = new Date(2030, 2, 10)
-    await waitFor(() => expect(screen.getByTestId('pause-conflict')).toBeTruthy())
-
-    vm.form.serviceDate = new Date(2030, 3, 2)
-    await waitFor(() => expect(screen.queryByTestId('pause-conflict')).toBeNull())
+    await waitFor(() => expect(screen.getByTestId('pause-notice')).toBeTruthy())
     expect(saveButton().disabled).toBe(false)
   })
 
-  it('edit with unchanged volunteer and date keeps Save enabled', async () => {
+  it('changing the date out of the pause clears the warning', async () => {
+    const vm = await mountCreateWithVolunteers()
+    vm.selectedVolunteer = option(vm, '9')
+    vm.form.serviceDate = new Date(2030, 2, 10)
+    await waitFor(() => expect(screen.getByTestId('pause-notice')).toBeTruthy())
+
+    vm.form.serviceDate = new Date(2030, 3, 2)
+    await waitFor(() => expect(screen.queryByTestId('pause-notice')).toBeNull())
+  })
+
+  it('edit with unchanged volunteer and date shows no warning', async () => {
     const vm = await mountEditAndExpose(editRequest)
     await waitFor(() => expect(vm.allVolunteerOptions.length).toBe(3))
-    expect(vm.pauseConflict).toBeNull()
-    expect(screen.queryByTestId('pause-conflict')).toBeNull()
+    expect(vm.pauseNotice).toBeNull()
+    expect(screen.queryByTestId('pause-notice')).toBeNull()
     await waitFor(() => expect(saveButton().disabled).toBe(false))
   })
 
-  it('edit that moves the date into the pause shows the error', async () => {
+  it('edit that moves the date into the pause warns and still saves', async () => {
     const vm = await mountEditAndExpose({ ...editRequest, serviceDate: '2030-04-10' })
     await waitFor(() => expect(vm.allVolunteerOptions.length).toBe(3))
-    expect(vm.pauseConflict).toBeNull()
+    expect(vm.pauseNotice).toBeNull()
     vm.form.serviceDate = new Date(2030, 2, 5)
-    await waitFor(() => expect(vm.pauseConflict).toBeTruthy())
-    expect(saveButton().disabled).toBe(true)
+    await waitFor(() => expect(vm.pauseNotice).toBeTruthy())
+    expect(saveButton().disabled).toBe(false)
   })
 
-  it('submitting while a pause conflict is set makes no API call', async () => {
+  it('submitting with a paused volunteer on a covered date calls the API', async () => {
     const { apiCall } = await import('../../../shared/api/apiClient.js')
     const vm = await mountCreateWithVolunteers()
     vm.form.memberPersonId = '7'
     vm.form.serviceName = 'Errand: Shopping'
     vm.selectedVolunteer = option(vm, '9')
     vm.form.serviceDate = new Date(2030, 2, 10)
-    await waitFor(() => expect(vm.pauseConflict).toBeTruthy())
+    await waitFor(() => expect(vm.pauseNotice).toBeTruthy())
     apiCall.mockClear()
-    await vm.handleSubmit(false)
-    expect(apiCall).not.toHaveBeenCalled()
-
-    // Positive control: the same form submits once the conflict is gone.
-    vm.form.serviceDate = new Date(2030, 3, 2)
-    await waitFor(() => expect(vm.pauseConflict).toBeNull())
     await vm.handleSubmit(false)
     await waitFor(() => expect(apiCall).toHaveBeenCalledTimes(1))
   })
 
-  it('error copy is the pause sentence', async () => {
+  it('warning copy is the pause sentence', async () => {
     const vm = await mountCreateWithVolunteers()
     vm.selectedVolunteer = option(vm, '9')
     vm.form.serviceDate = new Date(2030, 2, 10)
-    await waitFor(() => expect(screen.getByTestId('pause-conflict').textContent).toBe(`${PAUSE_WORDING.sentence('Pat Example')} Mar 1 – Mar 15.`))
+    await waitFor(() => expect(screen.getByTestId('pause-notice').textContent).toBe(`${PAUSE_WORDING.sentence('Pat Example')} Mar 1 – Mar 15.`))
   })
 
-  it('recording Completed with a paused volunteer is allowed', async () => {
+  it('recording Completed with a paused volunteer shows no warning', async () => {
     const vm = await mountEditAndExpose({ ...editRequest, serviceDate: '2030-04-10', status: 'Member cancelled', volunteerPersonId: null })
     await waitFor(() => expect(vm.allVolunteerOptions.length).toBe(3))
     vm.form.status = 'Completed'
     vm.form.serviceDate = new Date(2030, 2, 10)
     vm.selectedVolunteer = option(vm, '9')
     await waitFor(() => expect(vm.form.volunteerPersonId).toBe('9'))
-    expect(option(vm, '9').disabled).toBe(false)
-    expect(option(vm, '10').disabled).toBe(false)
-    expect(vm.pauseConflict).toBeNull()
-    expect(screen.queryByTestId('pause-conflict')).toBeNull()
+    expect(vm.pauseNotice).toBeNull()
+    expect(screen.queryByTestId('pause-notice')).toBeNull()
     expect(saveButton().disabled).toBe(false)
   })
 })
