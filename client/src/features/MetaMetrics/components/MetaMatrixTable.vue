@@ -29,8 +29,14 @@ defineOptions({ name: 'MetaMatrixTable' })
 
 const columns = computed(() => matrixColumns(props.series, props.view,
   { showTotal: props.showTotal, totalHeader: props.totalHeader }))
+// Counts read with thousands separators (1,446). A series' own format, or a
+// formatValue such as time spent, still wins. Sorting is untouched: the parent
+// sorts the raw rows before they reach here.
+const formatCount = v => (typeof v === 'number' ? v.toLocaleString('en-US') : v)
+const format = computed(() => props.formatValue ?? formatCount)
+
 const footer = computed(() => matrixFooter(props.rows, props.series, props.view,
-  { totalsRow: props.totalsRow, format: props.formatValue }))
+  { totalsRow: props.totalsRow, format: format.value }))
 
 // The totals line is the FIRST row of the table, by customer request. PrimeVue
 // renders a ColumnGroup footer into <tfoot> and offers no header-side
@@ -44,7 +50,7 @@ const footer = computed(() => matrixFooter(props.rows, props.series, props.view,
 const TOTALS_ROW_ID = null
 const cells = computed(() => [
   { ...footer.value, villageId: TOTALS_ROW_ID },
-  ...matrixCells(props.rows, props.series, props.view, { format: props.formatValue }),
+  ...matrixCells(props.rows, props.series, props.view, { format: format.value }),
 ])
 
 function isTotalsRow (data) {
