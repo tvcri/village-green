@@ -22,13 +22,14 @@ export const ACTIVITY_COLORS = {
   other: '#94a3b8',
 }
 
-// 0 -> '0 m', 45 -> '45 m', 60 -> '1 h', 2490 -> '41 h 30 m', 75000 -> '1,250 h'.
+// 0 -> '0m', 45 -> '45m', 60 -> '1h', 2490 -> '41h 30m', 75000 -> '1,250h'. No space
+// between number and unit, so a narrow cell wraps only between hours and minutes.
 export function formatMinutes (min) {
   const h = Math.floor(min / 60)
   const m = min % 60
-  if (h === 0) return `${m} m`
-  const hours = `${h.toLocaleString('en-US')} h`
-  return m === 0 ? hours : `${hours} ${m} m`
+  if (h === 0) return `${m}m`
+  const hours = `${h.toLocaleString('en-US')}h`
+  return m === 0 ? hours : `${hours} ${m}m`
 }
 
 export function friendsStrip (friends) {

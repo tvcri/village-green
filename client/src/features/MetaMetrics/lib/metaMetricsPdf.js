@@ -22,7 +22,7 @@ import {
 const PAGE_W = PORTRAIT_H
 const PAGE_H = PORTRAIT_W
 import { barSegments } from './barGeometry.js'
-import { matrixColumns, matrixCells, matrixFooter, sumRows } from './matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, sumRows, dotZeros } from './matrixTable.js'
 
 const CONTENT_W = PAGE_W - MARGIN * 2
 
@@ -150,8 +150,12 @@ function drawSection (page, fonts, section, pageView) {
   const bars = section.bars !== false
   const columns = matrixColumns(section.series, view,
     { showTotal: section.showTotal ?? true, totalHeader: section.totalHeader ?? null })
+  // True zeros print as a dot, as on screen (dotZeros).
   const cells = matrixCells(section.rows, section.series, view)
-  const foot = matrixFooter(section.allRows ?? section.rows, section.series, view, { totalsRow: section.totalsRow ?? null })
+    .map((cell, i) => dotZeros(cell, section.rows[i], section.series))
+  const foot = dotZeros(
+    matrixFooter(section.allRows ?? section.rows, section.series, view, { totalsRow: section.totalsRow ?? null }),
+    section.totalsRow ?? sumRows(section.allRows ?? section.rows, section.series), section.series)
   // Scaled across the whole section, then sliced to this page — so a village on
   // page 2 draws against the same denominator as one on page 1.
   const scope = section.allRows ?? section.rows

@@ -229,7 +229,7 @@ describe('MetricsChartCard', () => {
   it('labels a time export by minutes and the card pct header, keeping raw minutes', async () => {
     const spy = vi.spyOn(csvUtils, 'downloadCsv').mockImplementation(() => {})
     mountCard({
-      rows: [{ label: 'Phone', value: 2490, color: '#111', pct: 0.5, display: '41 h 30 m' }],
+      rows: [{ label: 'Phone', value: 2490, color: '#111', pct: 0.5, display: '41h 30m' }],
       csvFilename: 'x.csv',
       formatValue: formatMinutes,
       valueHeader: 'Time spent (minutes)',
@@ -309,8 +309,8 @@ describe('MetricsChartCard', () => {
   // ---- overlapping categories and formatted values ----
   describe('total, formatValue, pctHeader and note', () => {
     const TIME_ROWS = [
-      { label: 'Phone', value: 120, color: '#111', pct: 120 / 140, display: '2 h' },
-      { label: 'Visit', value: 60, color: '#222', pct: 60 / 140, display: '1 h' },
+      { label: 'Phone', value: 120, color: '#111', pct: 120 / 140, display: '2h' },
+      { label: 'Visit', value: 60, color: '#222', pct: 60 / 140, display: '1h' },
     ]
     const timeProps = {
       rows: TIME_ROWS,
@@ -323,7 +323,7 @@ describe('MetricsChartCard', () => {
 
     it('shows the given total through formatValue instead of the row sum', () => {
       mountCard(timeProps)
-      expect(document.querySelector('.legend-table tfoot').textContent).toContain('2 h 20 m')
+      expect(document.querySelector('.legend-table tfoot').textContent).toContain('2h 20m')
       expect(document.querySelector('.legend-table tfoot').textContent).not.toContain('180')
     })
 
@@ -336,19 +336,19 @@ describe('MetricsChartCard', () => {
 
     it("shows each row's own display text and pct", () => {
       mountCard(timeProps)
-      expect(screen.getByText('2 h')).toBeTruthy()
+      expect(screen.getByText('2h')).toBeTruthy()
       expect(screen.getByText('86%')).toBeTruthy()
     })
 
     it('formats a row value with formatValue when it has no display', () => {
       mountCard({ rows: [{ label: 'Phone', value: 90, color: '#111', pct: 1 }], formatValue: formatMinutes })
-      expect(document.querySelector('.legend-table tbody').textContent).toContain('1 h 30 m')
+      expect(document.querySelector('.legend-table tbody').textContent).toContain('1h 30m')
     })
 
     it('uses the row pct and formatted value in the tooltip', () => {
       mountCard(timeProps)
       const ctx = { label: 'Phone', parsed: 120, dataset: { data: [120, 60] } }
-      expect(chartProps.options.plugins.tooltip.callbacks.label(ctx)).toBe('Phone: 2 h (86%)')
+      expect(chartProps.options.plugins.tooltip.callbacks.label(ctx)).toBe('Phone: 2h (86%)')
     })
 
     it('leaves an existing render unchanged without the new props', () => {

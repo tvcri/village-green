@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import { matrixColumns, matrixCells, matrixFooter, sumRows } from '../lib/matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, sumRows, dotZeros } from '../lib/matrixTable.js'
 import { barSegments } from '../lib/barGeometry.js'
 
 const props = defineProps({
@@ -48,9 +48,12 @@ const footer = computed(() => matrixFooter(props.rows, props.series, props.view,
 // a `villageId` of null so `dataKey` stays unique and it cannot collide with a
 // real village.
 const TOTALS_ROW_ID = null
+// True zeros read as a dot (dotZeros), on the totals line as on the villages.
 const cells = computed(() => [
-  { ...footer.value, villageId: TOTALS_ROW_ID },
-  ...matrixCells(props.rows, props.series, props.view, { format: format.value }),
+  dotZeros({ ...footer.value, villageId: TOTALS_ROW_ID },
+    props.totalsRow ?? sumRows(props.rows, props.series), props.series),
+  ...matrixCells(props.rows, props.series, props.view, { format: format.value })
+    .map((cell, i) => dotZeros(cell, props.rows[i], props.series)),
 ])
 
 function isTotalsRow (data) {

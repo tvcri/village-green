@@ -85,6 +85,19 @@ export function matrixFooter (rows, series, view, { totalsRow = null, format = i
   return foot
 }
 
+// A true zero reads as a middle dot, as the village people list shows "no
+// activity", so the figures that are there stand out. Decided on the raw value,
+// never on the formatted text: a share that rounds to 0.0% keeps its number.
+// The CSV keeps real zeros: a spreadsheet needs numbers.
+export const ZERO_MARK = '·'
+export function dotZeros (cell, raw, series) {
+  const out = { ...cell }
+  for (const key of [...series.map(s => s.key), 'total']) {
+    if (raw[key] === 0 && key in out) out[key] = ZERO_MARK
+  }
+  return out
+}
+
 // Raw column sums, for the totals line and its share-view bar.
 export function sumRows (rows, series) {
   const totals = { total: rows.reduce((sum, r) => sum + r.total, 0) }

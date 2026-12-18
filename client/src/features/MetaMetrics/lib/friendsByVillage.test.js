@@ -12,7 +12,7 @@ const ACT = ['companionship', 'activity', 'assistance', 'outdoors', 'outing', 'd
 describe('series', () => {
   it('Summary has four columns and formats time', () => {
     expect(SUMMARY_SERIES.map(s => s.label)).toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
-    expect(SUMMARY_SERIES[1].format(2490)).toBe('41 h 30 m')
+    expect(SUMMARY_SERIES[1].format(2490)).toBe('41h 30m')
     expect(SUMMARY_SERIES[1].csvLabel).toBe('Time spent (minutes)')
   })
   it('contact types and activities carry colours in fixed order', () => {
@@ -73,7 +73,7 @@ describe('overlapNote', () => {
   it('speaks in time for the time measure', () => {
     const rows = contactTypeRows(FRIENDS, 'all', 'time')
     expect(overlapNote(rows, hubRow(FRIENDS, 'contact-types', { activity: 'all', measure: 'time' }), 'time'))
-      .toBe('Some reports involve more than one village and count in each, so the rows add up to 4 h 20 m, not 2 h 20 m.')
+      .toBe('Some reports involve more than one village and count in each, so the rows add up to 4h 20m, not 2h 20m.')
   })
   it('is empty when the rows add up to the Hub figure', () => {
     const rows = contactTypeRows(FRIENDS, 'wellness', 'reports')

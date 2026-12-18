@@ -664,7 +664,7 @@ describe('Friendly Calls & Visits', () => {
     const friends = container.querySelector('.stat-group.accent-friends')
     expect([...friends.querySelectorAll('.stat-label')].map(el => el.textContent))
       .toEqual(['Reports', 'Time spent', 'Volunteers reporting', 'Members contacted'])
-    expect(friends.textContent).toContain('2 h 20 m')
+    expect(friends.textContent).toContain('2h 20m')
   })
 
   it('keeps the outcome percentages with their bases', async () => {
@@ -697,8 +697,8 @@ describe('Friendly Calls & Visits', () => {
     await waitFor(() => expect(villageOrder(container)).toEqual(['Barrington', 'Warwick']))
     const totals = container.querySelector('.meta-matrix-table tr.totals-row').textContent
     expect(totals).toContain('All Villages')
-    expect(totals).toContain('2 h 20 m')
-    expect(villageRows(container)[0].textContent).toContain('2 h 20 m')
+    expect(totals).toContain('2h 20m')
+    expect(villageRows(container)[0].textContent).toContain('2h 20m')
     // No bar column and no Counts | Percent on Summary.
     expect(container.querySelector('.bar-track')).toBeNull()
     expect(screen.queryByText('Percent')).toBeNull()
@@ -716,7 +716,7 @@ describe('Friendly Calls & Visits', () => {
     await waitFor(() => expect(container.querySelector('.bar-track')).not.toBeNull())
     expect(screen.getByText('Percent')).toBeInTheDocument()
     const totals = () => container.querySelector('tr.totals-row').textContent
-    expect(totals()).toMatch(/All Villages\s*1\s*2\s*0\s*3/)
+    expect(totals()).toMatch(/All Villages\s*1\s*2\s*·\s*3/)
   })
 
   it('Activities has no bars and a Reports column', async () => {
@@ -789,7 +789,21 @@ describe('People with Friendly Calls & Visits', () => {
     expect([...members.querySelectorAll('thead tr:last-child th')].map(th => th.textContent.trim()))
       .toEqual(['Member', 'Village', 'Completed', 'Contacts', 'Time spent'])
     expect(container.querySelector('.people-volunteers thead tr:last-child').textContent).toContain('Reports')
-    expect(members.textContent).toContain('2 h 30 m')
+    expect(members.textContent).toContain('2h 30m')
+  })
+
+  it('shows a middle dot where a person has no activity in a column', async () => {
+    mockRoute.query = query()
+    const { container } = await mountLoaded()
+    await waitFor(() => expect(container.querySelector('.people-members tbody tr')).not.toBeNull())
+    const cellsOf = name => [...container.querySelectorAll('.people-members tbody tr')]
+      .find(tr => tr.textContent.includes(name))
+      .querySelectorAll('td.count-col')
+    // Idle, Ida: no completed requests, but Friends contacts.
+    const ida = [...cellsOf('Idle, Ida')].map(td => td.textContent.trim())
+    expect(ida[0]).toBe('·')
+    expect(ida[1]).not.toBe('·')
+    expect(ida).not.toContain('0')
   })
 
   it('"0" completed and "None" find people with neither', async () => {

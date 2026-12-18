@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { PDFDocument, StandardFonts, PDFArray, decodePDFRawStream } from 'pdf-lib'
+import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { pageTexts } from './pdfText.test-helper.js'
 import { buildMetricsPdf, winAnsi, formatCivil, formatRange, chartSlotWidth, chartDrawHeight, chartContentHeight, CHART_SIZE } from './metricsPdf.js'
 import { friendsStrip, contactTypeChart, activityChart, mergePeople } from './friendsView.js'
 
@@ -42,7 +43,7 @@ function srBlock (over = {}) {
 const ACTIVITY_CODES = ['companionship', 'activity', 'assistance', 'outdoors', 'outing', 'dining', 'wellness', 'pet', 'other']
 const ACTIVITY_AMOUNTS = { companionship: [3, 150], outing: [1, 60] }
 
-// 3 reports, 2 h 30 m. The activity bars sum to 4 (one report lists two
+// 3 reports, 2h 30m. The activity bars sum to 4 (one report lists two
 // activities), so the Activities Total must read 3, not 4.
 const FRIENDS = {
   totals: { reports: 3, timeSpentMinutes: 150, volunteersActive: 2, membersContacted: 4 },
@@ -105,30 +106,6 @@ function report (over = {}) {
   }
 }
 
-// Text drawn on each page, one entry per drawText call, in drawing order.
-// pdf-lib writes standard-font text as hex WinAnsi strings: `<4142> Tj`.
-const winAnsiDecoder = new TextDecoder('windows-1252')
-async function pageTexts (bytes) {
-  const doc = await PDFDocument.load(bytes)
-  return doc.getPages().map((page) => {
-    const contents = page.node.Contents()
-    const refs = contents instanceof PDFArray ? contents.asArray() : [contents]
-    const tokens = []
-    for (const ref of refs) {
-      const stream = doc.context.lookup(ref)
-      const raw = stream.dict.get(stream.dict.context.obj('Filter')) ? decodePDFRawStream(stream).decode() : stream.contents
-      const ops = new TextDecoder('latin1').decode(raw)
-      for (const m of ops.matchAll(/<([0-9A-Fa-f]*)>\s*Tj/g)) {
-        const hex = m[1]
-        const bytesOut = new Uint8Array(hex.length / 2)
-        for (let i = 0; i < bytesOut.length; i++) bytesOut[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
-        tokens.push(winAnsiDecoder.decode(bytesOut))
-      }
-    }
-    return tokens
-  })
-}
-
 const allText = pages => pages.flat()
 
 describe('civil date formatting', () => {
@@ -189,7 +166,7 @@ describe('metricsPdf', () => {
       'Reports', 'Time spent', 'Volunteers reporting', 'Members contacted']) {
       expect(p1).toContain(label)
     }
-    expect(p1).toContain('2 h 30 m')
+    expect(p1).toContain('2h 30m')
   })
 
   it('has a Friendly Calls & Visits page with Contact Types and Activities', async () => {
@@ -271,7 +248,7 @@ describe('metricsPdf', () => {
     }
     expect(text).toContain('Contacts')
     expect(text).toContain('Reports')
-    expect(text).toContain('41 h 30 m')
+    expect(text).toContain('41h 30m')
   })
 
   it('shows a middle dot where a person has no activity in one program', async () => {
@@ -287,7 +264,7 @@ describe('metricsPdf', () => {
     const m = text.indexOf('M, P00')
     expect(text.slice(m, m + 4)).toEqual(['M, P00', '1', '·', '·'])
     const n = text.indexOf('N, P00')
-    expect(text.slice(n, n + 4)).toEqual(['N, P00', '·', '2', '41 h 30 m'])
+    expect(text.slice(n, n + 4)).toEqual(['N, P00', '·', '2', '41h 30m'])
   })
 
   // An empty table that needs a page break must still be drawn on the new

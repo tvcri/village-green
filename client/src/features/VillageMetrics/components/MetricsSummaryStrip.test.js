@@ -18,7 +18,7 @@ const FRIENDS = {
   accent: 'friends',
   stats: [
     { label: 'Reports', value: '48' },
-    { label: 'Time spent', value: '41 h 30 m' },
+    { label: 'Time spent', value: '41h 30m' },
     { label: 'Volunteers reporting', value: '5' },
     { label: 'Members contacted', value: '9' },
   ],
@@ -40,7 +40,7 @@ describe('MetricsSummaryStrip', () => {
 
     const fr = screen.getByRole('group', { name: 'Friendly Calls & Visits' })
     expect(within(fr).getByText('Time spent')).toBeTruthy()
-    expect(within(fr).getByText('41 h 30 m')).toBeTruthy()
+    expect(within(fr).getByText('41h 30m')).toBeTruthy()
     expect(within(fr).getByText('Members contacted')).toBeTruthy()
   })
 

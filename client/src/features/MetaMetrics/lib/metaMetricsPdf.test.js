@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
+import { pageTexts } from '../../VillageMetrics/lib/pdfText.test-helper.js'
 import { buildMetaMetricsPdf, metaPdfSections, MAX_ROWS_PER_PAGE, srCards, stripCardsFor } from './metaMetricsPdf.js'
 import {
   SUMMARY_SERIES, CONTACT_TYPE_SERIES, ACTIVITY_SERIES,
@@ -155,6 +156,19 @@ describe('buildMetaMetricsPdf', () => {
       sections: [{ key: 'outcomes', title: 'Outcomes', rows, series: STATUS_SERIES }],
     }))
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
+  })
+
+  it('prints a true zero as a middle dot and counts with separators', async () => {
+    const rows = [...OUTCOME_ROWS, {
+      villageId: '3', villageName: 'Empty Harbor', completed: 0, cancelled: 0, unmatched: 0, total: 0,
+    }]
+    const [p1] = await pageTexts(await buildMetaMetricsPdf(report({
+      sections: [{ key: 'outcomes', title: 'Outcomes', rows, series: STATUS_SERIES }],
+    })))
+    const at = p1.indexOf('Empty Harbor')
+    expect(p1.slice(at, at + 5)).toEqual(['Empty Harbor', '·', '·', '·', '·'])
+    const all = p1.indexOf('All Villages')
+    expect(p1.slice(all, all + 5)).toEqual(['All Villages', '1,597', '212', '48', '1,857'])
   })
 })
 

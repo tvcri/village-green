@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { matrixColumns, matrixCells, matrixFooter, metaCsvFilename, metaPdfFilename } from './matrixTable.js'
+import { matrixColumns, matrixCells, matrixFooter, metaCsvFilename, metaPdfFilename, dotZeros, ZERO_MARK } from './matrixTable.js'
 import { STATUS_SERIES } from './reduceCells.js'
 
 const ROWS = [
@@ -59,6 +59,25 @@ describe('matrixFooter', () => {
   it('labels the line All Villages in both views', () => {
     expect(matrixFooter(ROWS, STATUS_SERIES, 'counts').villageName)
       .toBe(matrixFooter(ROWS, STATUS_SERIES, 'percent').villageName)
+  })
+})
+
+describe('dotZeros', () => {
+  const row = { villageId: '3', villageName: 'Empty Harbor', completed: 0, cancelled: 1, unmatched: 0, total: 1 }
+  it('marks a true zero with a middle dot, in counts', () => {
+    const [cell] = matrixCells([row], STATUS_SERIES, 'counts')
+    expect(dotZeros(cell, row, STATUS_SERIES)).toMatchObject({ completed: ZERO_MARK, cancelled: 1, unmatched: ZERO_MARK, total: 1 })
+    expect(ZERO_MARK).toBe('·')
+  })
+  it('marks a true zero in percent, but keeps a share that only rounds to 0.0%', () => {
+    const tiny = { villageId: '4', villageName: 'Big', completed: 9999, cancelled: 1, unmatched: 0, total: 10000 }
+    const [cell] = matrixCells([tiny], STATUS_SERIES, 'percent')
+    expect(dotZeros(cell, tiny, STATUS_SERIES)).toMatchObject({ cancelled: '0.0%', unmatched: ZERO_MARK })
+  })
+  it('marks a zero total and leaves the village name alone', () => {
+    const none = { villageId: '5', villageName: 'South', completed: 0, cancelled: 0, unmatched: 0, total: 0 }
+    const [cell] = matrixCells([none], STATUS_SERIES, 'counts')
+    expect(dotZeros(cell, none, STATUS_SERIES)).toEqual({ villageId: '5', villageName: 'South', completed: '·', cancelled: '·', unmatched: '·', total: '·' })
   })
 })
 

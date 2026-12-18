@@ -84,6 +84,15 @@ describe('MetaMatrixTable', () => {
     expect(text(villageRows(container)[0])).toBe('Barrington 1,432 344 2 1,778')
   })
 
+  it('shows a middle dot for a true zero, on the totals line too', () => {
+    const { container } = mountTable({ rows: [
+      { villageId: '1', villageName: 'Barrington', completed: 5, cancelled: 0, unmatched: 0, total: 5 },
+    ] })
+    const text = r => [...r.querySelectorAll('td')].map(td => td.textContent.trim()).filter(Boolean).join(' ')
+    expect(text(container.querySelector('tr.totals-row'))).toBe('All Villages 5 · · 5')
+    expect(text(villageRows(container)[0])).toBe('Barrington 5 · · 5')
+  })
+
   it('keeps a formatValue over the count format', () => {
     mountTable({ formatValue: v => `${v} min` })
     expect(screen.getByText('712 min')).toBeInTheDocument()

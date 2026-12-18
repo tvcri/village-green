@@ -76,7 +76,7 @@ describe('MetricsPeopleTable', () => {
     const { container } = mountTable()
     expect(column(container, 'col-completed')).toEqual(['5', '·', '12', '3'])
     expect(column(container, 'col-friends')).toEqual(['3', '6', '·', '1'])
-    expect(column(container, 'col-time')).toEqual(['1 h 30 m', '41 h 30 m', '·', '0 m'])
+    expect(column(container, 'col-time')).toEqual(['1h 30m', '41h 30m', '·', '0m'])
   })
 
   it('keeps · rows last when Completed sorts ascending and descending', async () => {
@@ -90,9 +90,9 @@ describe('MetricsPeopleTable', () => {
   it('keeps · rows last when Time spent sorts either way', async () => {
     const { container } = mountTable()
     await fireEvent.click(screen.getByText('Time spent'))
-    await waitFor(() => expect(column(container, 'col-time')).toEqual(['0 m', '1 h 30 m', '41 h 30 m', '·']))
+    await waitFor(() => expect(column(container, 'col-time')).toEqual(['0m', '1h 30m', '41h 30m', '·']))
     await fireEvent.click(screen.getByText('Time spent'))
-    await waitFor(() => expect(column(container, 'col-time')).toEqual(['41 h 30 m', '1 h 30 m', '0 m', '·']))
+    await waitFor(() => expect(column(container, 'col-time')).toEqual(['41h 30m', '1h 30m', '0m', '·']))
   })
 
   it('emits the sort it shows, so the parent can print the same order', async () => {

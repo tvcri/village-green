@@ -116,10 +116,11 @@ function onDownloadCsv () {
           <Tag v-if="isInactive(row)" class="inactive-tag" :value="statusOf(row)" severity="secondary" />
         </td>
         <td v-if="showVillage">{{ villageNames.get(row.villageId) ?? '—' }}</td>
-        <td class="count-col">{{ completedCount(row) }}</td>
+        <!-- No activity reads as a middle dot, as on the village page. -->
+        <td class="count-col">{{ completedCount(row) || '·' }}</td>
         <template v-if="friendsHeader">
-          <td class="count-col">{{ friendsCount(row) ?? 0 }}</td>
-          <td class="count-col">{{ formatMinutes(row.timeSpentMinutes ?? 0) }}</td>
+          <td class="count-col">{{ friendsCount(row) || '·' }}</td>
+          <td class="count-col">{{ row.timeSpentMinutes ? formatMinutes(row.timeSpentMinutes) : '·' }}</td>
         </template>
       </tr>
       <tr v-if="!sorted.length" class="empty-row">
