@@ -56,8 +56,8 @@ describe('pauseTag', () => {
 })
 
 describe('pauseSentence', () => {
-  // The one literal: pins the wording shared with the API's PAUSE_WORDING.
-  it('pins the sentence wording shared with the API', () => {
+  // The one literal: pins the sentence wording.
+  it('pins the sentence wording', () => {
     expect(pauseSentence('Pat Example', p(null, null), TODAY)).toBe('Service email for Pat Example is paused.')
   })
   it('builds each form', () => {
