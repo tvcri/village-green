@@ -167,7 +167,7 @@ module.exports.getServiceRequest = async function (serviceRequestId, projections
   return rows[0] ?? null
 }
 
-module.exports.getServiceRequests = async function ({ villageIdsGranted, status, villageId, hasNotifications, serviceDateStart, serviceDateEnd, excludeHubCancelled = false }) {
+module.exports.getServiceRequests = async function ({ villageIdsGranted, status, villageId, hasNotifications, serviceDateStart, serviceDateEnd, memberPersonId, volunteerPersonId, excludeHubCancelled = false }) {
   const columns = [
     'CAST(sr.id AS CHAR) AS serviceRequestId',
     'sr.requestNumber',
@@ -239,6 +239,16 @@ module.exports.getServiceRequests = async function ({ villageIdsGranted, status,
   if (villageId && villageId.length > 0) {
     predicates.statements.push('sr.villageId IN (?)')
     predicates.binds.push(villageId)
+  }
+  // The person page's History (VG-202612-562). Narrowing only: the village
+  // rule above still decides what the caller may read.
+  if (memberPersonId) {
+    predicates.statements.push('sr.memberPersonId = ?')
+    predicates.binds.push(memberPersonId)
+  }
+  if (volunteerPersonId) {
+    predicates.statements.push('sr.volunteerPersonId = ?')
+    predicates.binds.push(volunteerPersonId)
   }
   if (status && status.length > 0) {
     const dbStatuses = []

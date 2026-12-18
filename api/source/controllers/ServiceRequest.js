@@ -11,6 +11,7 @@ module.exports.getServiceRequests = async function getServiceRequests (req, res,
     const hasNotifications = req.query.hasNotifications
     const serviceDateStart = req.query.serviceDateStart
     const serviceDateEnd = req.query.serviceDateEnd
+    const { memberPersonId, volunteerPersonId } = req.query
     if (villageId?.length) {
       if (!villageId.every(vid => hasPermission(req.userObject, 'sr:read', { villageId: vid }))) {
         throw new SmError.PrivilegeError()
@@ -31,7 +32,9 @@ module.exports.getServiceRequests = async function getServiceRequests (req, res,
       villageId,
       hasNotifications,
       serviceDateStart,
-      serviceDateEnd
+      serviceDateEnd,
+      memberPersonId,
+      volunteerPersonId
     })
     res.json(response)
   }

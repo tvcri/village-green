@@ -2253,6 +2253,16 @@ paths:
         - $ref: '#/components/parameters/HasNotificationsQuery'
         - $ref: '#/components/parameters/ServiceDateStartQuery'
         - $ref: '#/components/parameters/ServiceDateEndQuery'
+        - name: memberPersonId
+          in: query
+          description: Only requests for this member. Narrows the list; the villageId rule still decides who may read it.
+          schema:
+            $ref: '#/components/schemas/PersonId'
+        - name: volunteerPersonId
+          in: query
+          description: Only requests assigned to this volunteer. Narrows the list; the villageId rule still decides who may read it.
+          schema:
+            $ref: '#/components/schemas/PersonId'
         - name: villageId
           in: query
           description: Filter to specific villages (omit for all granted villages)
