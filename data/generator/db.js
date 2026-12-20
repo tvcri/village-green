@@ -4,6 +4,7 @@ import { config } from './env.js'
 export async function withDb (fn) {
   const conn = await mysql.createConnection({
     host: config.db.host, port: config.db.port,
+    allowPublicKeyRetrieval: true, // local DB without TLS
     user: config.db.user, password: config.db.password,
     database: config.db.database, multipleStatements: false,
   })

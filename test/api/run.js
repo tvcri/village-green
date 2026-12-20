@@ -88,6 +88,7 @@ async function waitForMysql (mysql) {
     try {
       const c = await mysql.createConnection({
         host: config.db.host, port: config.db.port,
+        allowPublicKeyRetrieval: true, // local DB without TLS
         user: config.db.user, password: config.db.password, database: config.db.schema,
       })
       await c.end()
