@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { vgCall } from '../../lib/ops.js'
+import { vgFetch } from '../../lib/client.js'
 
 // Smoke: the harness booted a real server that reached the `available` state and
 // serves its own OpenAPI definition. (The 503-until-ready gate is exercised by
@@ -16,6 +17,14 @@ test('GET /op/definition serves the OpenAPI document', async () => {
   const { status, json } = await vgCall('getDefinition')
   assert.equal(status, 200)
   assert.ok(json && (json.openapi || json.paths), 'should look like an OpenAPI document')
+})
+
+test('GET /op/definition accepts no query parameters', async () => {
+  // This endpoint is unauthenticated, so it must never evaluate caller input.
+  for (const jsonpath of ['$.info.version', '$.servers[?(1 === 1)]']) {
+    const { status } = await vgFetch('/op/definition', { query: { jsonpath } })
+    assert.equal(status, 400, jsonpath)
+  }
 })
 
 test('the static dump carries the 0013 role catalog', async () => {

@@ -3,7 +3,6 @@ const OperationService = require(`../service/OperationService`)
 const TownResolutionService = require('../service/TownResolutionService')
 const PlacesService = require('../service/PlacesService')
 const escape = require('../utils/escape')
-const {JSONPath} = require('jsonpath-plus')
 const SmError = require('../utils/error.js')
 const state = require('../utils/state')
 const { hasElevatedPermission } = require('../utils/authz')
@@ -83,13 +82,7 @@ module.exports.replaceAppData = async function replaceAppData (req, res, next) {
 
 module.exports.getDefinition = async function getDefinition (req, res, next) {
   try {
-    let jsonpath = req.query.jsonpath
-    if (jsonpath) {
-      res.json(JSONPath(jsonpath, config.definition))
-    }
-    else {
-      res.json(config.definition)
-    }
+    res.json(config.definition)
   }
   catch (err) {
     next(err)
