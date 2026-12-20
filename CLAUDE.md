@@ -64,6 +64,10 @@ matches". Any App Service config write (app settings, diagnostic settings,
 health check path) **restarts the prod container**, so tell @csmig before
 making one and batch changes into a single write.
 
+**Dependabot PRs deploy too.** Merging one that touches `api/source` or
+`client` restarts production like any other merge, even for a dev-only
+package. Review it and wait for the checks to pass. Never enable auto-merge.
+
 **Merge procedure** (when the user asks for a merge):
 1. `git update-ref refs/archive/<branch> <branch>` **first**. Archive refs
    are local only, and `--delete-branch` deletes the local branch too.
