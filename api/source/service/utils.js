@@ -169,6 +169,10 @@ function getPoolConfig() {
     user: config.database.username,
     database: config.database.schema,
     decimalNumbers: true,
+    // Without TLS, a caching_sha2_password login needs the server's RSA key
+    // whenever MySQL's auth cache is cold (e.g. after a MySQL restart). mysql2
+    // made fetching it opt-in in 3.26. Ignored when TLS is configured.
+    allowPublicKeyRetrieval: true,
     charset: 'utf8mb4_0900_ai_ci',
     keepAliveInitialDelay: 10000,
     connectAttributes: {
