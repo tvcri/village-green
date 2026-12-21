@@ -13,7 +13,8 @@ const CANCELLED_STATUSES = ['Member cancelled', 'Volunteer cancelled', 'Hub canc
 const END_STATES = [...CANCELLED_STATUSES, 'Completed', 'Unmatched']
 
 // notification_event.eventType covers open/confirmed/cancelled (plus
-// reminder, which isn't status-driven). Completed and Unmatched have no
+// reminder and the nudges queued by evt_queue_open_ride_nudges, which aren't
+// status-driven). Completed and Unmatched have no
 // corresponding event, so a status resolving to either cannot be notified —
 // enforced in writeNotificationEvent, the sole place that maps a status to
 // an event.
@@ -34,7 +35,7 @@ function deriveStatus(clientStatus, volunteerPersonId) {
   return volunteerPersonId ? 'Confirmed' : 'Open'
 }
 
-async function writeNotificationEvent(connection, serviceRequestId, resolvedStatus) {
+async function writeNotificationEvent(connection, serviceRequestId, resolvedStatus, userId) {
   if (NON_NOTIFIABLE_STATUSES.includes(resolvedStatus)) {
     throw new SmError.UnprocessableError(
       `A ${resolvedStatus} service request has no notification to send.`
@@ -49,8 +50,8 @@ async function writeNotificationEvent(connection, serviceRequestId, resolvedStat
     eventType = 'open'
   }
   await connection.query(
-    `INSERT INTO notification_event (eventType, serviceRequestId) VALUES (?, ?)`,
-    [eventType, serviceRequestId]
+    `INSERT INTO notification_event (eventType, serviceRequestId, createdUserId) VALUES (?, ?, ?)`,
+    [eventType, serviceRequestId, userId]
   )
 }
 
@@ -390,7 +391,7 @@ module.exports.createServiceRequest = async function (payload, userId) {
       await insertDestinations(connection, serviceRequestId, destinations)
 
       if (payload.notify) {
-        await writeNotificationEvent(connection, serviceRequestId, resolvedStatus)
+        await writeNotificationEvent(connection, serviceRequestId, resolvedStatus, userId)
       }
 
       const { row: after, sets: afterSets } = await AuditService.readShape(connection, 'serviceRequest', serviceRequestId)
@@ -516,7 +517,7 @@ module.exports.patchServiceRequest = async function (serviceRequestId, payload, 
       }
 
       if (payload.notify) {
-        await writeNotificationEvent(connection, serviceRequestId, resolvedStatus)
+        await writeNotificationEvent(connection, serviceRequestId, resolvedStatus, userId)
       }
 
       const { row: after, sets: afterSets } = await AuditService.readShape(connection, 'serviceRequest', serviceRequestId)

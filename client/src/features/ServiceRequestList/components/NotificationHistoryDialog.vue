@@ -1,10 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
+import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getServiceRequest, updateServiceRequest } from '../api/serviceRequestApi.js'
+import { confirmAfterLastChance } from '../lib/notificationHistory.js'
 import NotificationHistoryList from './NotificationHistoryList.vue'
 
 defineOptions({ name: 'NotificationHistoryDialog' })
@@ -47,10 +49,12 @@ watch(
   },
 )
 
+const confirm = useConfirm()
 const isSending = ref(false)
 const sendError = ref(null)
 
 async function sendNotification() {
+  if (!await confirmAfterLastChance(confirm, history.value)) return
   isSending.value = true
   sendError.value = null
   try {

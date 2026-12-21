@@ -5900,6 +5900,9 @@ components:
           - confirmed
           - cancelled
           - reminder
+          - two_week_nudge
+          - one_week_nudge
+          - last_chance
         createdAt:
           type: string
           format: date-time
@@ -6085,6 +6088,9 @@ components:
               - confirmed
               - cancelled
               - reminder
+              - two_week_nudge
+              - one_week_nudge
+              - last_chance
         notificationHistory:
           type: array
           nullable: true

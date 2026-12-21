@@ -16,10 +16,10 @@ function isActivation (priorStatus, nextStatus) {
 // Written on the caller's transaction connection so the event commits with the
 // member row — never dbUtils.pool.query. The sidecar resolves the person's
 // name, email, and village at send time, so nothing is snapshotted here.
-async function writeMemberWelcomeEvent (connection, personId) {
+async function writeMemberWelcomeEvent (connection, personId, userId) {
   await connection.query(
-    `INSERT INTO notification_event (eventType, serviceRequestId, payload) VALUES (?, NULL, ?)`,
-    ['member_welcome', JSON.stringify({ memberPersonId: Number(personId) })]
+    `INSERT INTO notification_event (eventType, serviceRequestId, payload, createdUserId) VALUES (?, NULL, ?, ?)`,
+    ['member_welcome', JSON.stringify({ memberPersonId: Number(personId) }), userId]
   )
 }
 
@@ -81,7 +81,7 @@ module.exports.putMember = async function (personId, body, userObject) {
             createdId = result.insertId
           }
           if (isActivation(existing[0]?.status, fields.status)) {
-            await writeMemberWelcomeEvent(connection, personId)
+            await writeMemberWelcomeEvent(connection, personId, userObject.userId)
           }
           const memberId = existing[0]?.id ?? createdId
           if (circlePreferences !== undefined) await replaceCirclePreferences(connection, memberId, circlePreferences)
@@ -115,7 +115,7 @@ module.exports.patchMember = async function (personId, body, userObject) {
           await connection.query('UPDATE member SET ? WHERE personId = ?', [fields, personId])
         }
         if (isActivation(existing[0]?.status, fields.status)) {
-          await writeMemberWelcomeEvent(connection, personId)
+          await writeMemberWelcomeEvent(connection, personId, userObject.userId)
         }
         if (memberId && circlePreferences !== undefined) await replaceCirclePreferences(connection, memberId, circlePreferences)
       }
