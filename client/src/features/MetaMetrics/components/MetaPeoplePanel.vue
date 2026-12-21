@@ -52,6 +52,17 @@ const friendsFilter = computed({
   },
 })
 
+// One list at a time: stacked, the volunteers sat below almost a thousand
+// members and read as missing.
+const LIST_OPTIONS = [
+  { label: 'Members', value: 'members' },
+  { label: 'Volunteers', value: 'volunteers' },
+]
+const list = computed({
+  get: () => (LIST_OPTIONS.some(o => o.value === route.query.list) ? route.query.list : 'members'),
+  set: (value) => { router.replace({ query: { ...route.query, list: value } }) },
+})
+
 let toast = null
 onMounted(() => { toast = useToast() })
 
@@ -68,7 +79,7 @@ const { state: payload, isLoading, execute } = useAsyncState(
   },
 )
 
-// Primitive key: the activity filter and sort are client-side and must not
+// Primitive key: the list switch, filters and sort are client-side and must not
 // refetch. The panel mounts only while its tab is active (Tabs is lazy), so
 // a fetch never happens from another tab.
 const fetchKey = computed(() => (village.value ? `${props.start}|${props.end}|${village.value}` : ''))
@@ -78,20 +89,24 @@ watch(fetchKey, (key) => { if (key) execute() }, { immediate: true })
 const showFriends = computed(() => [...(payload.value?.members ?? []), ...(payload.value?.volunteers ?? [])]
   .some(r => 'timeSpentMinutes' in r))
 
-const filtered = (rows) => (rows ?? []).filter(r => inActivity(completedCount(r), activity.value) &&
-  (!showFriends.value || inFriends(r, friendsFilter.value)))
-const members = computed(() => filtered(payload.value?.members))
-const volunteers = computed(() => filtered(payload.value?.volunteers))
+const rows = computed(() => (payload.value?.[list.value] ?? [])
+  .filter(r => inActivity(completedCount(r), activity.value) &&
+    (!showFriends.value || inFriends(r, friendsFilter.value))))
 const showVillage = computed(() => village.value === 'all')
 
-const csvName = (list) => peopleCsvFilename({
+const csvFilename = computed(() => peopleCsvFilename({
   villageName: village.value === 'all' ? 'All villages' : villageNames.value.get(village.value),
-  list,
+  list: list.value,
   activity: activity.value,
   friends: showFriends.value ? friendsFilter.value : 'all',
   start: props.start,
   end: props.end,
-})
+}))
+
+// What differs between the two lists' tables.
+const tableProps = computed(() => (list.value === 'volunteers'
+  ? { title: 'Volunteers', nameHeader: 'Volunteer', friendsHeader: showFriends.value ? 'Reports' : null }
+  : { title: 'Members', nameHeader: 'Member', friendsHeader: showFriends.value ? 'Contacts' : null }))
 </script>
 
 <template>
@@ -141,16 +156,21 @@ const csvName = (list) => peopleCsvFilename({
     <p v-if="!village" class="notice">Choose a village, or All villages, to list its people.</p>
     <p v-else-if="isLoading" class="notice">Loading people…</p>
 
-    <!-- Side by side with one count column; stacked with the Friends columns,
-         where half the width leaves no room for a name. -->
-    <div v-else-if="payload" class="people-grid" :class="{ stacked: showFriends }">
-      <section class="people-members">
-        <MetaPeopleTable title="Members" :rows="members" nameHeader="Member" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('members')" :friendsHeader="showFriends ? 'Contacts' : null" />
+    <template v-else-if="payload">
+      <SelectButton
+        v-model="list"
+        class="list-switch"
+        :options="LIST_OPTIONS"
+        optionLabel="label"
+        optionValue="value"
+        :allowEmpty="false"
+        aria-label="List"
+      />
+      <!-- One table for both lists, so the chosen sort carries across a switch. -->
+      <section :class="`people-${list}`">
+        <MetaPeopleTable v-bind="tableProps" :rows="rows" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvFilename" />
       </section>
-      <section class="people-volunteers">
-        <MetaPeopleTable title="Volunteers" :rows="volunteers" nameHeader="Volunteer" :showVillage="showVillage" :villageNames="villageNames" :csvFilename="csvName('volunteers')" :friendsHeader="showFriends ? 'Reports' : null" />
-      </section>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -169,20 +189,8 @@ const csvName = (list) => peopleCsvFilename({
   color: var(--color-text-muted, #6b7280);
 }
 .notice { color: var(--color-text-muted, #6b7280); margin-top: 1.5rem; }
-/* Side by side, like the village page's People tab; stacks on narrow screens.
-   min-width: 0 lets a grid track shrink below its table's content. */
-.people-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.5rem;
-  align-items: start;
-}
+.list-switch { margin-bottom: 1rem; }
 
-.people-grid.stacked { grid-template-columns: minmax(0, 1fr); }
-
-@media (max-width: 900px) {
-  .people-grid { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 640px) {
   .panel-filters { flex-direction: column; align-items: stretch; }
   .filter-label { margin-left: 0; }
