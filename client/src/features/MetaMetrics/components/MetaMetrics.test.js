@@ -500,6 +500,11 @@ describe('People tab', () => {
   const volunteerNames = (container) =>
     [...container.querySelectorAll('.people-volunteers tbody tr td:first-child .person-name')].map(td => td.textContent.trim())
 
+  // The Members | Volunteers switch, not the headings or column names.
+  const listButton = (name) =>
+    within(screen.getByRole('group', { name: 'List' })).getByRole('button', { name })
+  const showVolunteers = () => fireEvent.click(listButton('Volunteers'))
+
   it('offers People on the program switch', async () => {
     const { container } = await mountLoaded()
     expect(within(container.querySelector('.program-switch')).getByRole('button', { name: 'People' })).toBeInTheDocument()
@@ -540,12 +545,95 @@ describe('People tab', () => {
     expect(container.querySelector('.people-members thead').textContent).not.toMatch(/village/i)
   })
 
-  it('lists members and volunteers, busiest first, round trips counted twice', async () => {
+  describe('Members | Volunteers switch', () => {
+    it('opens on Members alone, without writing the URL', async () => {
+      mockRoute.query = peopleQuery({ village: 'all' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(memberNames(container).length).toBe(3))
+      expect(listButton('Members')).toHaveAttribute('aria-pressed', 'true')
+      expect(container.querySelector('.people-volunteers')).toBeNull()
+      expect(container.querySelectorAll('.people-table')).toHaveLength(1)
+      expect(mockRouter.replace).not.toHaveBeenCalled()
+    })
+
+    it('swaps the list and records the choice in the URL', async () => {
+      mockRoute.query = peopleQuery({ village: 'all' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(memberNames(container).length).toBe(3))
+      await showVolunteers()
+      await waitFor(() => expect(volunteerNames(container)).toEqual(['Driver, Dee', 'Former, Fay']))
+      expect(container.querySelector('.people-members')).toBeNull()
+      expect(mockRoute.query).toEqual(peopleQuery({ village: 'all', list: 'volunteers' }))
+      await fireEvent.click(listButton('Members'))
+      await waitFor(() => expect(memberNames(container).length).toBe(3))
+      expect(mockRoute.query.list).toBe('members')
+    })
+
+    it('opens on the list named in the URL', async () => {
+      mockRoute.query = peopleQuery({ village: 'all', list: 'volunteers' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(volunteerNames(container).length).toBe(2))
+      expect(listButton('Volunteers')).toHaveAttribute('aria-pressed', 'true')
+      expect(container.querySelector('.people-members')).toBeNull()
+    })
+
+    it('falls back to Members on an unknown list, without correcting the URL', async () => {
+      mockRoute.query = peopleQuery({ village: 'all', list: 'staff' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(memberNames(container).length).toBe(3))
+      expect(mockRouter.replace).not.toHaveBeenCalled()
+      expect(mockRoute.query.list).toBe('staff')
+    })
+
+    it('does not refetch on a switch', async () => {
+      mockRoute.query = peopleQuery({ village: 'all' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(memberNames(container).length).toBe(3))
+      await showVolunteers()
+      await waitFor(() => expect(volunteerNames(container).length).toBe(2))
+      expect(getMetaMetricsPersons).toHaveBeenCalledTimes(1)
+      expect(getMetaMetrics).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the filters across a switch', async () => {
+      mockRoute.query = peopleQuery({ village: 'all', activity: '1-49' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(memberNames(container)).toEqual(['Busy, Bo', 'Gone, Gus']))
+      await showVolunteers()
+      // Driver, Dee's 60 is outside 1–49.
+      await waitFor(() => expect(volunteerNames(container)).toEqual(['Former, Fay']))
+      expect(mockRoute.query).toMatchObject({ village: 'all', activity: '1-49' })
+    })
+
+    it('keeps the sort across a switch', async () => {
+      mockRoute.query = peopleQuery({ village: 'all' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(memberNames(container).length).toBe(3))
+      await fireEvent.click(container.querySelector('.people-members th.count-col'))
+      await showVolunteers()
+      await waitFor(() => expect(volunteerNames(container)).toEqual(['Former, Fay', 'Driver, Dee']))
+    })
+
+    it('downloads the volunteers under their own column and filename', async () => {
+      mockRoute.query = peopleQuery({ village: 'all', list: 'volunteers' })
+      const { container } = await mountLoaded()
+      await waitFor(() => expect(volunteerNames(container).length).toBe(2))
+      await fireEvent.click(screen.getByRole('button', { name: /download csv/i }))
+      const [csv, filename] = downloadCsv.mock.calls[0]
+      expect(csv.split('\n')).toEqual([
+        'Volunteer,Village,Status,Completed',
+        '"Driver, Dee",Barrington,Active,60',
+        '"Former, Fay",Warwick,Dropped,1',
+      ])
+      expect(filename).toBe('tvcri-people-all-villages-volunteers-2026-01-01-2026-12-31.csv')
+    })
+  })
+
+  it('lists people busiest first, round trips counted twice', async () => {
     mockRoute.query = peopleQuery({ village: 'all' })
     const { container } = await mountLoaded()
     await waitFor(() => expect(memberNames(container).length).toBe(3))
     expect(memberNames(container)).toEqual(['Busy, Bo', 'Gone, Gus', 'Idle, Ida'])
-    expect(volunteerNames(container)).toEqual(['Driver, Dee', 'Former, Fay'])
     // 12 + 3 round trips
     expect(container.querySelector('.people-members tbody tr').textContent).toContain('15')
   })
@@ -559,10 +647,12 @@ describe('People tab', () => {
     expect(memberNames(container)).toEqual(['Idle, Ida', 'Gone, Gus', 'Busy, Bo'])
   })
 
-  it('narrows both lists to the chosen activity range', async () => {
+  it('narrows either list to the chosen activity range', async () => {
     mockRoute.query = peopleQuery({ village: 'all', activity: '0' })
     const { container } = await mountLoaded()
     await waitFor(() => expect(memberNames(container)).toEqual(['Idle, Ida']))
+    await showVolunteers()
+    await waitFor(() => expect(container.querySelector('.people-volunteers .empty-row')).not.toBeNull())
     expect(volunteerNames(container)).toEqual([])
   })
 
@@ -580,7 +670,8 @@ describe('People tab', () => {
     const { container } = await mountLoaded()
     await waitFor(() => expect(memberNames(container).length).toBe(3))
     expect(container.querySelector('.people-members').textContent).toContain('Dropped')
-    expect(container.querySelector('.people-volunteers').textContent).toContain('Dropped')
+    await showVolunteers()
+    await waitFor(() => expect(container.querySelector('.people-volunteers')?.textContent).toContain('Dropped'))
   })
 
   it('refetches when the range changes', async () => {
@@ -591,25 +682,15 @@ describe('People tab', () => {
     await waitFor(() => expect(getMetaMetricsPersons).toHaveBeenLastCalledWith('2025-01-01', '2025-12-31', '1'))
   })
 
-  it('offers one download per list', async () => {
-    mockRoute.query = peopleQuery({ village: 'all' })
-    const { container } = await mountLoaded()
-    await waitFor(() => expect(memberNames(container).length).toBe(3))
-    for (const cls of ['.people-members', '.people-volunteers']) {
-      expect([...container.querySelector(cls).querySelectorAll('button')]
-        .filter(b => /download csv/i.test(b.textContent))).toHaveLength(1)
-    }
-  })
-
-  it('puts each list\'s download on its heading line', async () => {
-    mockRoute.query = peopleQuery({ village: 'all' })
-    const { container } = await mountLoaded()
-    await waitFor(() => expect(memberNames(container).length).toBe(3))
-    for (const [cls, title] of [['.people-members', 'Members'], ['.people-volunteers', 'Volunteers']]) {
-      const heading = [...container.querySelectorAll(`${cls} h3`)].find(h => h.textContent.includes(title))
-      expect(heading, `${title} heading`).toBeTruthy()
-      const button = [...container.querySelectorAll(`${cls} button`)].find(x => /download csv/i.test(x.textContent))
-      expect(button.parentElement, `${title} download shares the heading's row`).toBe(heading.parentElement)
+  it('puts the list\'s one download on its heading line', async () => {
+    for (const [list, title] of [['members', 'Members'], ['volunteers', 'Volunteers']]) {
+      mockRoute.query = peopleQuery({ village: 'all', list })
+      const { container } = await mountLoaded()
+      const heading = await screen.findByRole('heading', { name: new RegExp(`^${title}`) })
+      const buttons = [...container.querySelectorAll('.people-panel button')].filter(b => /download csv/i.test(b.textContent))
+      expect(buttons, `${title} downloads`).toHaveLength(1)
+      expect(buttons[0].parentElement, `${title} download shares the heading's row`).toBe(heading.parentElement)
+      cleanup()
     }
   })
 
@@ -788,8 +869,11 @@ describe('People with Friendly Calls & Visits', () => {
     expect(members.textContent).toContain('Friendly Calls & Visits')
     expect([...members.querySelectorAll('thead tr:last-child th')].map(th => th.textContent.trim()))
       .toEqual(['Member', 'Village', 'Completed', 'Contacts', 'Time spent'])
-    expect(container.querySelector('.people-volunteers thead tr:last-child').textContent).toContain('Reports')
     expect(members.textContent).toContain('2h 30m')
+    await fireEvent.click(screen.getByRole('button', { name: 'Volunteers' }))
+    await waitFor(() => expect(container.querySelector('.people-volunteers')).not.toBeNull())
+    expect([...container.querySelectorAll('.people-volunteers thead tr:last-child th')].map(th => th.textContent.trim()))
+      .toEqual(['Volunteer', 'Village', 'Completed', 'Reports', 'Time spent'])
   })
 
   it('shows a middle dot where a person has no activity in a column', async () => {
