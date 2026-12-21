@@ -5,6 +5,7 @@ import PrimeVue from 'primevue/config'
 import MetaServiceRequestList from '../components/MetaServiceRequestList.vue'
 import { downloadCsv } from '../../../shared/lib/csvUtils.js'
 
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn(), afterEach: () => () => {} }),
   useRoute: () => ({ params: {} })

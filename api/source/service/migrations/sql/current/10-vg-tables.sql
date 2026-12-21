@@ -416,17 +416,20 @@ CREATE TABLE `member_drop_reason` (
 DROP TABLE IF EXISTS `notification_event`;
 CREATE TABLE `notification_event` (
   `id` int NOT NULL AUTO_INCREMENT,
-  `eventType` varchar(32) NOT NULL COMMENT 'open | confirmed | cancelled | reminder',
+  `eventType` varchar(32) NOT NULL COMMENT 'open | confirmed | cancelled | reminder | two_week_nudge | one_week_nudge | last_chance | member_welcome | enroll_ineligible',
   `serviceRequestId` int DEFAULT NULL,
   `createdAt` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `sentAt` timestamp NULL DEFAULT NULL,
   `recipients` json DEFAULT NULL COMMENT 'Array of person ids notified, written by sidecar on send',
   `failedAt` timestamp NULL DEFAULT NULL,
   `payload` json DEFAULT NULL COMMENT 'Event-type-specific data for events not tied to a service request',
+  `createdUserId` int DEFAULT NULL COMMENT 'Who caused the email; a task user for automatic ones',
   PRIMARY KEY (`id`),
   KEY `fk_email_event_sr` (`serviceRequestId`),
   KEY `idx_email_event_pending` (`sentAt`,`createdAt`),
-  CONSTRAINT `fk_email_event_sr` FOREIGN KEY (`serviceRequestId`) REFERENCES `service_request` (`id`) ON DELETE CASCADE
+  KEY `fk_notification_event_created_user` (`createdUserId`),
+  CONSTRAINT `fk_email_event_sr` FOREIGN KEY (`serviceRequestId`) REFERENCES `service_request` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_notification_event_created_user` FOREIGN KEY (`createdUserId`) REFERENCES `user_data` (`userId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
@@ -1189,6 +1192,117 @@ DELIMITER $
 /*!50003 SET time_zone             = @saved_time_zone */ $
 /*!50003 SET sql_mode              = @saved_sql_mode */ $
 /*!50003 SET collation_connection  = @saved_col_connection */ $
+/*!50106 DROP EVENT IF EXISTS `evt_queue_open_ride_nudges` */$
+DELIMITER $
+/*!50003 SET @saved_col_connection = @@collation_connection */ $
+/*!50003 SET collation_connection  = utf8mb4_0900_ai_ci */ $
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ $
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ $
+/*!50003 SET @saved_time_zone      = @@time_zone */ $
+/*!50003 SET time_zone             = 'SYSTEM' */ $
+/*!50106 CREATE*/ /*!50117 */ /*!50106 EVENT `evt_queue_open_ride_nudges` ON SCHEDULE EVERY 10 MINUTE STARTS '2026-12-22 00:00:00' ON COMPLETION PRESERVE DISABLE DO BEGIN
+    DECLARE v_now DATETIME DEFAULT CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', 'America/New_York');
+    DECLARE v_today DATE DEFAULT DATE(v_now);
+    DECLARE v_taskUserId INT;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+      ROLLBACK;
+      RESIGNAL;
+    END;
+
+    IF v_now IS NULL THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'open ride nudges: MySQL time zone tables are not loaded';
+    END IF;
+
+    IF HOUR(v_now) = 5 THEN
+
+      SELECT userId INTO v_taskUserId FROM user_data WHERE taskName = 'open_request_nudge';
+      IF v_taskUserId IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'open ride nudges: task user open_request_nudge is missing';
+      END IF;
+
+      START TRANSACTION;
+
+      INSERT INTO notification_event (eventType, serviceRequestId, createdUserId, payload)
+      WITH RECURSIVE day (d) AS (
+        SELECT v_today
+        UNION ALL
+        SELECT d + INTERVAL 1 DAY FROM day WHERE d < v_today + INTERVAL 14 DAY
+      ),
+      business (d) AS (
+        SELECT d FROM day
+        WHERE DAYOFWEEK(d) BETWEEN 2 AND 6
+          AND NOT (
+            -- New Years Day, Juneteenth, Independence, Veterans, Christmas
+            DATE_FORMAT(d, '%m-%d') IN ('01-01', '06-19', '07-04', '11-11', '12-25')
+            OR (DAYOFWEEK(d) = 2 AND (
+              -- Martin Luther King Jr. (3rd Mon Jan), Presidents (3rd Mon Feb)
+              (MONTH(d) IN (1, 2) AND DAY(d) BETWEEN 15 AND 21)
+              -- Memorial (last Mon May)
+              OR (MONTH(d) = 5 AND DAY(d) >= 25)
+              -- Victory (2nd Mon Aug), Columbus/Indigenous Peoples (2nd Mon Oct)
+              OR (MONTH(d) IN (8, 10) AND DAY(d) BETWEEN 8 AND 14)
+              -- Labor (1st Mon Sep)
+              OR (MONTH(d) = 9 AND DAY(d) <= 7)
+            ))
+            -- Thanksgiving (4th Thu Nov)
+            OR (DAYOFWEEK(d) = 5 AND MONTH(d) = 11 AND DAY(d) BETWEEN 22 AND 28)
+          )
+      ),
+      emailed AS (
+        SELECT serviceRequestId,
+               MIN(DATE(CONVERT_TZ(COALESCE(sentAt, createdAt), 'UTC', 'America/New_York'))) AS firstDate,
+               MAX(DATE(CONVERT_TZ(COALESCE(sentAt, createdAt), 'UTC', 'America/New_York'))) AS lastDate
+        FROM notification_event
+        WHERE eventType IN ('open', 'two_week_nudge', 'one_week_nudge', 'last_chance')
+          AND failedAt IS NULL
+          AND COALESCE(JSON_LENGTH(recipients), 1) > 0
+        GROUP BY serviceRequestId
+      ),
+      due AS (
+        SELECT sr.id,
+               CASE
+                 WHEN EXISTS (SELECT 1 FROM business WHERE d = v_today)
+                   AND (SELECT COUNT(*) FROM business WHERE d < sr.serviceDate) = 3
+                   THEN 'last_chance'
+                 WHEN sr.serviceDate = v_today + INTERVAL 7 DAY
+                   AND e.lastDate < v_today - INTERVAL 1 DAY
+                   THEN 'one_week_nudge'
+                 WHEN sr.serviceDate = v_today + INTERVAL 14 DAY
+                   AND e.lastDate <= v_today - INTERVAL 7 DAY
+                   THEN 'two_week_nudge'
+               END AS eventType
+        FROM service_request sr
+        JOIN emailed e ON e.serviceRequestId = sr.id
+        WHERE sr.`status` = 'Open'
+          AND sr.serviceName LIKE 'Ride:%'
+          AND sr.serviceDate BETWEEN v_today AND v_today + INTERVAL 14 DAY
+          AND e.firstDate < v_today
+      )
+      SELECT due.eventType, due.id, v_taskUserId,
+             JSON_OBJECT('sendBefore', DATE_FORMAT(
+               IF(due.eventType = 'last_chance',
+                  (SELECT MIN(d) FROM business WHERE d > v_today),
+                  v_today + INTERVAL 1 DAY), '%Y-%m-%d'))
+      FROM due
+      WHERE due.eventType IS NOT NULL
+        -- Already queued this morning, sent or not. A ride whose service date
+        -- moves is due again on its new day.
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_event ne
+          WHERE ne.serviceRequestId = due.id
+            AND ne.eventType = due.eventType
+            AND DATE(CONVERT_TZ(ne.createdAt, 'UTC', 'America/New_York')) = v_today
+        );
+
+      COMMIT;
+
+    END IF;
+  END */ $
+/*!50003 SET time_zone             = @saved_time_zone */ $
+/*!50003 SET sql_mode              = @saved_sql_mode */ $
+/*!50003 SET collation_connection  = @saved_col_connection */ $
 /*!50106 DROP EVENT IF EXISTS `vg_reminder_enqueue` */$
 DELIMITER $
 /*!50003 SET @saved_col_connection = @@collation_connection */ $
@@ -1246,4 +1360,4 @@ DELIMITER ;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-12-17 13:52:40
+-- Dump completed on 2026-12-21 21:07:31

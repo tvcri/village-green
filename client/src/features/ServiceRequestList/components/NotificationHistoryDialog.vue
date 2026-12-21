@@ -1,10 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
+import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getServiceRequest, updateServiceRequest } from '../api/serviceRequestApi.js'
+import { confirmAfterLastChance } from '../lib/notificationHistory.js'
 import NotificationHistoryList from './NotificationHistoryList.vue'
 
 defineOptions({ name: 'NotificationHistoryDialog' })
@@ -47,10 +49,12 @@ watch(
   },
 )
 
+const confirm = useConfirm()
 const isSending = ref(false)
 const sendError = ref(null)
 
 async function sendNotification() {
+  if (!await confirmAfterLastChance(confirm, history.value)) return
   isSending.value = true
   sendError.value = null
   try {
@@ -82,7 +86,7 @@ async function sendNotification() {
     </p>
     <NotificationHistoryList v-else :history="history" />
 
-    <template v-if="allowSendButton && !isLoading && status?.toLowerCase() === 'open'" #footer>
+    <template v-if="allowSendButton && !isLoading && !error && status?.toLowerCase() === 'open'" #footer>
       <p v-if="sendError" class="send-error">{{ sendError }}</p>
       <Button
         :label="history.length > 0 ? 'Resend Notification' : 'Send Notification'"

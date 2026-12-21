@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { vgCall } from '../../lib/ops.js'
 import { tokens } from '../../lib/context.js'
 import { withDb } from '../../lib/db.js'
-import { villages } from '../../setup/fixtures.js'
+import { villages, users } from '../../setup/fixtures.js'
 
 // Member-role lifecycle on the person sub-resource: PUT/PATCH/DELETE
 // /persons/{personId}/member. The write endpoints respond with the full Person
@@ -43,7 +43,7 @@ async function makeDropReason () {
 // "enqueues nothing" assertion below pass vacuously.
 async function welcomeEvents (personId) {
   const [rows] = await withDb(c => c.query(
-    `SELECT id, serviceRequestId, payload FROM notification_event
+    `SELECT id, serviceRequestId, payload, createdUserId FROM notification_event
      WHERE eventType = 'member_welcome'
        AND JSON_EXTRACT(payload, '$.memberPersonId') = ?`, [Number(personId)]))
   return rows
@@ -227,6 +227,7 @@ test('member_welcome payload carries the person id and a null serviceRequestId',
   assert.equal(event.serviceRequestId, null, 'not tied to a service request')
   const payload = typeof event.payload === 'string' ? JSON.parse(event.payload) : event.payload
   assert.equal(String(payload.memberPersonId), String(personId), 'payload carries person.id')
+  assert.equal(event.createdUserId, users.staff.userId, 'records who activated the member')
 })
 
 test('re-PUT of an already-Active member enqueues nothing (THE HAZARD)', async () => {

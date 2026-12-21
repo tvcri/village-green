@@ -5,6 +5,7 @@ import {
   formatEventDate,
   outcomeLabel,
   eventTypeLabel,
+  lastChanceWarning,
   recipientList,
   sortHistory,
 } from './notificationHistory.js'
@@ -60,6 +61,11 @@ describe('eventTypeLabel', () => {
     expect(eventTypeLabel('open')).toBe('Open')
     expect(eventTypeLabel('confirmed')).toBe('Confirmed')
   })
+  it('names the automatic emails', () => {
+    expect(eventTypeLabel('two_week_nudge')).toBe('14-day nudge')
+    expect(eventTypeLabel('one_week_nudge')).toBe('One-week nudge')
+    expect(eventTypeLabel('last_chance')).toBe('Last chance')
+  })
   it('returns empty string for falsy input', () => {
     expect(eventTypeLabel('')).toBe('')
     expect(eventTypeLabel(null)).toBe('')
@@ -111,5 +117,27 @@ describe('sortHistory', () => {
   it('returns an empty array for non-array input', () => {
     expect(sortHistory(null)).toEqual([])
     expect(sortHistory(undefined)).toEqual([])
+  })
+})
+
+describe('lastChanceWarning', () => {
+  const sent = { eventType: 'last_chance', sentAt: '2026-12-22T10:00:30Z', recipients: [{ id: 3, fullName: 'Lee, C' }] }
+
+  it('names the Eastern day the last chance went out', () => {
+    expect(lastChanceWarning([{ ...sent, eventType: 'open' }, sent]))
+      .toBe('A last-chance email went out on Tue, Dec 22. Email volunteers again anyway?')
+    // 03:30 UTC is still the evening before in Rhode Island.
+    expect(lastChanceWarning([{ ...sent, sentAt: '2026-12-23T03:30:00Z' }])).toContain('Tue, Dec 22')
+  })
+  it('uses the most recent one', () => {
+    expect(lastChanceWarning([{ ...sent, sentAt: '2026-12-29T10:00:00Z' }, sent])).toContain('Tue, Dec 29')
+  })
+  it('is null when no last chance reached anybody', () => {
+    expect(lastChanceWarning(undefined)).toBeNull()
+    expect(lastChanceWarning([])).toBeNull()
+    expect(lastChanceWarning([{ ...sent, eventType: 'open' }])).toBeNull()
+    expect(lastChanceWarning([{ ...sent, sentAt: null }])).toBeNull()
+    expect(lastChanceWarning([{ ...sent, sentAt: null, failedAt: sent.sentAt }])).toBeNull()
+    expect(lastChanceWarning([{ ...sent, recipients: [] }])).toBeNull()
   })
 })

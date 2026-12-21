@@ -18,7 +18,8 @@ vi.mock('vue-router', () => ({
 // fresh, uninspectable fn on every call).
 const toastAdd = vi.hoisted(() => vi.fn())
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
-vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
+const confirmRequire = vi.hoisted(() => vi.fn())
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: confirmRequire }) }))
 vi.mock('../../../shared/composables/useRequirePermission.js', () => ({
   useRequirePermission: () => {}
 }))
@@ -1778,3 +1779,61 @@ describe('round trip times: Start and Finish required, Arrive and Return optiona
 function unref (v) {
   return v && typeof v === 'object' && 'value' in v ? v.value : v
 }
+
+describe('saving after a last-chance email has gone out', () => {
+  const lastChance = {
+    id: 2, eventType: 'last_chance', createdAt: '2026-12-22T10:00:00Z', sentAt: '2026-12-22T10:00:30Z',
+    recipients: [{ id: 3, fullName: 'Lee, C' }]
+  }
+  const openRequest = {
+    serviceRequestId: 1, requestNumber: 1, villageId: '1', memberPersonId: '7',
+    serviceName: 'Errand: Shopping', serviceDate: '2026-12-28',
+    status: 'Open', volunteerPersonId: null, notificationHistory: [lastChance]
+  }
+  const patched = async () => (await import('../../../shared/api/apiClient.js')).apiCall
+
+  it('asks before Save and Notify, then saves once accepted', async () => {
+    const apiCall = await patched()
+    const vm = await mountEditAndExpose(openRequest)
+    const saving = vm.handleSubmit(true)
+    await waitFor(() => expect(confirmRequire).toHaveBeenCalledTimes(1))
+    expect(confirmRequire.mock.calls[0][0].message)
+      .toBe('A last-chance email went out on Tue, Dec 22. Email volunteers again anyway?')
+    expect(apiCall).not.toHaveBeenCalled()
+    confirmRequire.mock.calls[0][0].accept()
+    await saving
+    expect(apiCall.mock.calls.at(-1)[2].notify).toBe(true)
+  })
+
+  it('going back saves nothing and stays on the form', async () => {
+    const apiCall = await patched()
+    const vm = await mountEditAndExpose(openRequest)
+    const saving = vm.handleSubmit(true)
+    await waitFor(() => expect(confirmRequire).toHaveBeenCalledTimes(1))
+    confirmRequire.mock.calls[0][0].reject()
+    await saving
+    expect(apiCall).not.toHaveBeenCalled()
+    expect(routerPush).not.toHaveBeenCalled()
+  })
+
+  it('does not ask on Save only', async () => {
+    const vm = await mountEditAndExpose(openRequest)
+    await vm.handleSubmit(false)
+    expect(confirmRequire).not.toHaveBeenCalled()
+  })
+
+  it('does not ask when a volunteer is assigned: that email is a confirmation', async () => {
+    const apiCall = await patched()
+    const vm = await mountEditAndExpose(openRequest)
+    vm.form.volunteerPersonId = '9'
+    await vm.handleSubmit(true)
+    expect(confirmRequire).not.toHaveBeenCalled()
+    expect(apiCall.mock.calls.at(-1)[2].notify).toBe(true)
+  })
+
+  it('loads the history with the request', async () => {
+    const { getServiceRequest } = await import('../api/serviceRequestApi.js')
+    await mountEditAndExpose(openRequest)
+    expect(getServiceRequest).toHaveBeenCalledWith('1', ['notificationHistory'])
+  })
+})
