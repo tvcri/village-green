@@ -3261,7 +3261,9 @@ paths:
           The population definition — the kind of mailing. birthday-month and
           join-month additionally require the month parameter;
           printed-newsletter and join-month require role to be member alone.
-          Invalid combinations are rejected with 422.
+          Invalid combinations are rejected with 422. join-month is the
+          renewal mailing: it leaves out members who have reached their 100th
+          birthday, and keeps members with no birth date on file.
         schema:
           type: string
           enum:

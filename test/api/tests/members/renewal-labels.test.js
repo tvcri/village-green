@@ -15,11 +15,20 @@ const { staff, admin, board } = tokens.users
 const uniq = (s) => `${s}${Date.now()}${Math.round(Math.random() * 1e6)}`
 const names = {}
 
-async function makeMember (key, street, memberBody) {
+// A birth date exactly 100 years before today's civil date, moved by
+// `plusDays`. The zone is the API's default civil zone.
+function bornCenturyAgo (plusDays = 0) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const [y, m, d] = today.split('-').map(Number)
+  const day = new Date(Date.UTC(y, m - 1, d + plusDays)).toISOString().slice(0, 10)
+  return `${Number(day.slice(0, 4)) - 100}${day.slice(4)}`
+}
+
+async function makeMember (key, street, memberBody, personBody = {}) {
   names[key] = uniq(`Renew${key}`)
   const person = await vgCall('createPerson', {}, {
     token: staff,
-    body: { villageId: scratch, firstName: key, lastName: names[key], street, city: 'Testville', state: 'RI', zip: '02901' },
+    body: { villageId: scratch, firstName: key, lastName: names[key], street, city: 'Testville', state: 'RI', zip: '02901', ...personBody },
   })
   assert.equal(person.status, 201)
   const member = await vgCall('putPersonMember', { personId: person.json.personId }, {
@@ -53,6 +62,14 @@ before(async () => {
   assert.equal((await vgCall('patchPersonMember', { personId: p3 }, {
     token: staff, body: { status: 'Dropped', dropReasonId: reason.json.memberDropReasonId },
   })).status, 200)
+
+  // Members around their 100th birthday, all joined in October.
+  const joined = { memberLevel: 'Primary', joinDate: '2018-10-01' }
+  await makeMember('Today', '5 Renew St', joined, { birthDate: bornCenturyAgo() })
+  await makeMember('Tomorrow', '6 Renew St', joined, { birthDate: bornCenturyAgo(1) })
+  await makeMember('NoBirthDate', '7 Renew St', joined)
+  const p4 = await makeMember('Elder', '8 Renew St', { ...joined, householdDues: 45 }, { birthDate: '1920-01-15' })
+  await makeMember('Younger', '8 Renew St', { memberLevel: 'Secondary', primaryPersonId: p4, joinDate: '2018-10-01' }, { birthDate: '1940-01-15' })
 })
 
 test('a couple who joined days apart get one letter with the earliest date and the household dues', async () => {
@@ -81,6 +98,31 @@ test('without member:read_financial the dues are absent, the other fields remain
   assert.ok(label)
   assert.ok(!('monthlyDues' in label.renewal))
   assert.equal(label.renewal.joinDate, '2019-02-01')
+})
+
+test('a member turning 100 today gets no renewal label', async () => {
+  assert.equal(find(await labelsFor(10), 'Today'), undefined)
+})
+
+test('a member turning 100 tomorrow still gets a renewal label', async () => {
+  assert.ok(find(await labelsFor(10), 'Tomorrow'))
+})
+
+test('a member with no birth date still gets a renewal label', async () => {
+  assert.ok(find(await labelsFor(10), 'NoBirthDate'))
+})
+
+test("a younger member keeps the letter, alone, with the 100+ Primary's dues", async () => {
+  const household = (await labelsFor(10)).filter(l => l.street === '8 Renew St')
+  assert.equal(household.length, 1)
+  assert.equal(household[0].name, `Younger ${names.Younger}`)
+  assert.equal(household[0].renewal.monthlyDues, 45)
+})
+
+test('the roster still includes a member aged 100 or over', async () => {
+  const res = await vgCall('getMailingLabels', { audience: 'roster', role: 'member', villageId: scratch }, { token: staff })
+  assert.equal(res.status, 200)
+  assert.ok(find(res.json.labels, 'Today'))
 })
 
 test('other audiences carry no renewal fields', async () => {
