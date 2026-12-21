@@ -322,6 +322,9 @@ onMounted(() => {
             placeholder="Choose an audience"
             @change="onAudienceSelected"
           />
+          <small v-if="audience === 'join-month'" class="note" data-testid="renewal-age-note">
+            Members aged 100 or over aren't included.
+          </small>
         </div>
 
         <div v-if="isMonthAudience" class="field">
