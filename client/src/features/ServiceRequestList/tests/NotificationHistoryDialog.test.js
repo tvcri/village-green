@@ -52,6 +52,19 @@ describe('resending from the notification history', () => {
     expect(updateServiceRequest).not.toHaveBeenCalled()
   })
 
+  // One dialog serves every row, and a failed fetch leaves the previous
+  // request's history behind: the warning would be about the wrong ride.
+  it('offers no Resend when the history could not be loaded', async () => {
+    getServiceRequest.mockRejectedValue(new Error('offline'))
+    const { rerender } = render(NotificationHistoryDialog, {
+      props: { visible: false, serviceRequestId: '1', allowSendButton: true, status: 'Open' },
+      global: { plugins: [PrimeVue], stubs: { teleport: true, transition: false } },
+    })
+    await rerender({ visible: true })
+    await screen.findByText(/load notification history/)
+    expect(screen.queryByText(/(Re)?send Notification/i)).toBeNull()
+  })
+
   it('labels the automatic emails', async () => {
     await openAndResend([open, lastChance])
     expect(screen.getByText('Last chance')).toBeTruthy()

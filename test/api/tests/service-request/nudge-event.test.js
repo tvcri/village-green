@@ -12,7 +12,7 @@ import { villages, persons, users, taskUsers } from '../../setup/fixtures.js'
 // is set with the session's `timestamp`, which UTC_TIMESTAMP() and the
 // createdAt default both follow.
 //
-// Everything here is dated 2031 (plus one 2026 example), in the scratch
+// Everything here is dated 2031 to early 2032 (plus one 2026 example), in the scratch
 // village, and deleted at the end.
 const ids = []
 let conn
@@ -32,9 +32,9 @@ const fiveAm = (civil) => `${civil} ${civil >= '2031-03-09' && civil < '2031-11-
 
 // Typed out by hand rather than computed, so the event's arithmetic is checked
 // against something other than itself.
-const HOLIDAYS_2031 = ['2031-01-01', '2031-01-20', '2031-02-17', '2031-05-26', '2031-06-19', '2031-07-04',
-  '2031-08-11', '2031-09-01', '2031-10-13', '2031-11-11', '2031-11-27', '2031-12-25']
-const isBusiness = (d) => ![0, 6].includes(weekday(d)) && !HOLIDAYS_2031.includes(d)
+const HOLIDAYS = ['2031-01-01', '2031-01-20', '2031-02-17', '2031-05-26', '2031-06-19', '2031-07-04',
+  '2031-08-11', '2031-09-01', '2031-10-13', '2031-11-11', '2031-11-27', '2031-12-25', '2032-01-01']
+const isBusiness = (d) => ![0, 6].includes(weekday(d)) && !HOLIDAYS.includes(d)
 function businessDaysBefore (civil, n) {
   let d = civil
   while (n > 0) { d = addDays(d, -1); if (isBusiness(d)) n-- }
@@ -111,12 +111,12 @@ test('it acts only in the 5 AM Eastern hour, in winter and in summer', async () 
   }
 })
 
-test('across all of 2031, each ride gets each email on its day and no other', async () => {
+test('across all of 2031 and into 2032, each ride gets each email on its day and no other', async () => {
   const rides = []
-  for (let d = '2031-01-20'; d <= '2031-12-31'; d = addDays(d, 1)) {
+  for (let d = '2031-01-20'; d <= '2032-01-14'; d = addDays(d, 1)) {
     rides.push({ serviceDate: d, id: await insertRequest({ serviceDate: d }) })
   }
-  for (let d = '2031-01-05'; d <= '2031-12-31'; d = addDays(d, 1)) await run(fiveAm(d))
+  for (let d = '2031-01-05'; d <= '2032-01-14'; d = addDays(d, 1)) await run(fiveAm(d))
 
   for (const { serviceDate, id } of rides) {
     const lastChance = businessDaysBefore(serviceDate, 3)

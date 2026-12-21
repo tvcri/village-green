@@ -86,7 +86,7 @@ async function sendNotification() {
     </p>
     <NotificationHistoryList v-else :history="history" />
 
-    <template v-if="allowSendButton && !isLoading && status?.toLowerCase() === 'open'" #footer>
+    <template v-if="allowSendButton && !isLoading && !error && status?.toLowerCase() === 'open'" #footer>
       <p v-if="sendError" class="send-error">{{ sendError }}</p>
       <Button
         :label="history.length > 0 ? 'Resend Notification' : 'Send Notification'"
