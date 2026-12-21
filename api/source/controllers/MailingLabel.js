@@ -10,6 +10,9 @@ const { includesDonor, AUDIENCE_RULES } = require('../service/mailingLabels/audi
 const { validateLabelParams } = require('../service/mailingLabels/validateLabelParams')
 const { groupByAddress } = require('../service/mailingLabels/groupByAddress')
 
+// Members who have reached this birthday get no renewal letter (VG-202612-567).
+const RENEWAL_AGE_LIMIT = 100
+
 // Mailing labels are federation-only: hasPermission with no villageId option
 // is the federation-wide check — passes only for a federation-scoped grant or
 // the '*' wildcard (utils/authz.js; same pattern as controllers/Person.js).
@@ -46,7 +49,12 @@ module.exports.getMailingLabels = async function getMailingLabels (req, res, nex
     const lastGiftSince = lastGiftWithinYears
       ? civilYearsAgo(todayCivil(config.settings.civilTimeZone), lastGiftWithinYears)
       : null
-    const rows = await queryRecipients({ audience, roles, villageId, month, lastGiftSince })
+    // Renewal mailing only: someone born on the cutoff turns 100 today and is
+    // left out.
+    const bornAfter = AUDIENCE_RULES[audience].renewal
+      ? civilYearsAgo(todayCivil(config.settings.civilTimeZone), RENEWAL_AGE_LIMIT)
+      : null
+    const rows = await queryRecipients({ audience, roles, villageId, month, lastGiftSince, bornAfter })
     // Renewal labels carry monthly dues only for a caller who may read them
     // (federation form, like person:read above).
     const { labels, summary, unmailable } = groupByAddress(rows, {

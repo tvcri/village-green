@@ -68,13 +68,33 @@ test('birthday-month binds the month for any role', () => {
 })
 
 test('join-month/member binds the month against member.joinDate', () => {
-  const { sql, binds } = buildRecipientQuery({ audience: 'join-month', roles: ['member'], month: 6 })
+  const { sql, binds } = buildRecipientQuery({ audience: 'join-month', roles: ['member'], month: 6, bornAfter: '1926-12-21' })
   assert.match(sql, /MONTH\(m\.joinDate\) = \?/)
-  assert.deepEqual(binds, [6])
+  assert.equal(binds[0], 6)
+})
+
+test('join-month keeps members born after the cutoff or with no birth date', () => {
+  const { sql, binds } = buildRecipientQuery({ audience: 'join-month', roles: ['member'], villageId: 5, month: 6, bornAfter: '1926-12-21' })
+  assert.match(sql, /MONTH\(m\.joinDate\) = \? AND \(p\.birthDate IS NULL OR p\.birthDate > \?\)/)
+  assert.deepEqual(binds, [5, 6, '1926-12-21'])
+})
+
+test('join-month throws without a birth-date cutoff', () => {
+  assert.throws(() => buildRecipientQuery({ audience: 'join-month', roles: ['member'], month: 6 }), /requires bornAfter/i)
+})
+
+test('other audiences reject a birth-date cutoff', () => {
+  for (const spec of [
+    { audience: 'roster', roles: ['member'] },
+    { audience: 'printed-newsletter', roles: ['member'] },
+    { audience: 'birthday-month', roles: ['member'], month: 3 },
+  ]) {
+    assert.throws(() => buildRecipientQuery({ ...spec, bornAfter: '1926-12-21' }), /does not accept bornAfter/i, spec.audience)
+  }
 })
 
 test('join-month selects the renewal-letter columns; dues fall back to an active Primary', () => {
-  const { sql } = buildRecipientQuery({ audience: 'join-month', roles: ['member'], month: 6 })
+  const { sql } = buildRecipientQuery({ audience: 'join-month', roles: ['member'], month: 6, bornAfter: '1926-12-21' })
   assert.match(sql, /v\.name AS villageName/)
   assert.match(sql, /DATE_FORMAT\(m\.joinDate, '%Y-%m-%d'\) AS joinDate/)
   assert.match(sql, /COALESCE\(m\.householdDues, pm\.householdDues\) AS monthlyDues/)

@@ -70,7 +70,7 @@ function donorPredicate (hasCutoff) {
 // The controller 422s bad parameter combinations first (validateLabelParams,
 // driven by the same AUDIENCE_RULES table); the throws here are defense in
 // depth for future service-level callers that bypass the validator.
-function buildRecipientQuery ({ audience, roles, villageId = null, month = null, lastGiftSince = null } = {}) {
+function buildRecipientQuery ({ audience, roles, villageId = null, month = null, lastGiftSince = null, bornAfter = null } = {}) {
   const joins = []
   const where = []
   const binds = []
@@ -121,6 +121,15 @@ function buildRecipientQuery ({ audience, roles, villageId = null, month = null,
   if (!rules.requiresMonth && hasMonth) {
     throw new Error(`audience ${audience} does not accept month`)
   }
+  // Required, not defaulted: without the cutoff, members aged 100 and over
+  // would silently get renewal letters.
+  const hasBornAfter = bornAfter !== null && bornAfter !== undefined
+  if (rules.renewal && !hasBornAfter) {
+    throw new Error(`audience ${audience} requires bornAfter`)
+  }
+  if (!rules.renewal && hasBornAfter) {
+    throw new Error(`audience ${audience} does not accept bornAfter`)
+  }
 
   if (rules.renewal) joins.push(...RENEWAL_JOINS)
 
@@ -144,6 +153,9 @@ function buildRecipientQuery ({ audience, roles, villageId = null, month = null,
     case 'join-month':
       where.push('MONTH(m.joinDate) = ?')
       binds.push(month)
+      // Members with no birth date on file stay in the mailing.
+      where.push('(p.birthDate IS NULL OR p.birthDate > ?)')
+      binds.push(bornAfter)
       break
   }
 

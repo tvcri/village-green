@@ -101,6 +101,20 @@ describe('MailingLabels roles', () => {
     expect(optionNames('Audience')).toEqual(['Printed newsletter (members)', 'Birthday month', 'Join month (members)', 'Full roster'])
   })
 
+  it('Join month says members aged 100 or over are left out', async () => {
+    await renderPage()
+    await pick('Audience', 'Join month (members)')
+    expect(screen.getByTestId('renewal-age-note')).toHaveTextContent("Members aged 100 or over aren't included.")
+  })
+
+  it('other audiences show no age note', async () => {
+    await renderPage()
+    for (const audience of ['Printed newsletter (members)', 'Birthday month', 'Full roster']) {
+      await pick('Audience', audience)
+      expect(screen.queryByTestId('renewal-age-note')).toBeNull()
+    }
+  })
+
   it('opens with Members checked and sends it alone', async () => {
     await renderPage()
     await pick('Audience', 'Full roster')
