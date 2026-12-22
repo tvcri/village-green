@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getPerson } from '../../PersonList/api/personApi.js'
 import PersonDetailCard from '../../../shared/components/PersonDetailCard.vue'
+import PersonHistory from '../../PersonList/components/PersonHistory.vue'
 import { flattenRoles } from '../../../shared/lib/roleStatus.js'
 
 const route = useRoute()
@@ -28,7 +29,16 @@ const volunteer = computed(() => {
 
 <template>
   <div class="volunteer-detail">
-    <PersonDetailCard v-if="volunteer" :person="volunteer" person-type="volunteer" />
+    <PersonDetailCard v-if="volunteer" :person="volunteer" person-type="volunteer">
+      <template #history>
+        <PersonHistory
+          :person-id="String(volunteer.personId)"
+          :village-id="volunteer.village?.villageId ?? null"
+          :has-volunteer="(volunteer.activeAs ?? []).includes('volunteer')"
+          village-page
+        />
+      </template>
+    </PersonDetailCard>
   </div>
 </template>
 

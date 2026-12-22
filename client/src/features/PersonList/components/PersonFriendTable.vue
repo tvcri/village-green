@@ -9,15 +9,25 @@ import Popover from 'primevue/popover'
 import Button from 'primevue/button'
 import TableFooter from '../../../components/TableFooter.vue'
 import { personName } from '../../FriendList/composables/useFriendFilters.js'
+import { memberVillageTag, volunteerVillageTag } from '../../FriendList/lib/villageTag.js'
 
 const props = defineProps({
   rows: { type: Array, required: true },
   // Which side of the report the person is on; the table names the other side.
-  personRole: { type: String, required: true, validator: v => v === 'member' || v === 'volunteer' }
+  personRole: { type: String, required: true, validator: v => v === 'member' || v === 'volunteer' },
+  // This person's village: the other person is tagged when theirs differs.
+  tagVillageId: { type: String, default: null }
 })
 
 const otherSide = computed(() => (props.personRole === 'member' ? 'volunteer' : 'member'))
 const otherHeader = computed(() => (otherSide.value === 'member' ? 'Member' : 'Volunteer'))
+
+function otherVillageTag (report) {
+  if (props.tagVillageId == null) return null
+  return otherSide.value === 'member'
+    ? memberVillageTag(report.member, props.tagVillageId)
+    : volunteerVillageTag(report.volunteer, report.member, props.tagVillageId)
+}
 
 // The API leaves `notes` out of a report whose notes the viewer may not read
 // (friend:read_note). As on the Friends list, the column shows only when a
@@ -63,7 +73,12 @@ function toggleNotes (event, friendId) {
     </template>
     <Column field="visitDate" header="Visit Date" sortable style="width: 14%" />
     <Column :header="otherHeader" style="width: 22%">
-      <template #body="{ data }">{{ personName(data[otherSide]) }}</template>
+      <template #body="{ data }">
+        <span class="person-cell">
+          {{ personName(data[otherSide]) }}
+          <Tag v-if="otherVillageTag(data)" :value="otherVillageTag(data)" severity="secondary" class="village-tag" />
+        </span>
+      </template>
     </Column>
     <Column field="contactType" header="Contact Type" sortable style="width: 14%">
       <template #body="{ data }">
@@ -98,7 +113,7 @@ function toggleNotes (event, friendId) {
         <span class="card-date">{{ f.visitDate }}</span>
         <Tag v-if="f.contactType" :value="f.contactType" :severity="contactTypeSeverity(f.contactType)" />
       </div>
-      <div class="card-row"><span class="label">{{ otherHeader }}:</span><span>{{ personName(f[otherSide]) }}</span></div>
+      <div class="card-row"><span class="label">{{ otherHeader }}:</span><span class="person-cell">{{ personName(f[otherSide]) }}<Tag v-if="otherVillageTag(f)" :value="otherVillageTag(f)" severity="secondary" class="village-tag" /></span></div>
       <div class="card-row"><span class="label">Time:</span><span>{{ f.timeSpentMinutes }} min</span></div>
       <div v-if="f.activityTypes?.length" class="card-row">
         <span class="label">Activities:</span>
@@ -120,6 +135,8 @@ function toggleNotes (event, friendId) {
 <style scoped>
 .person-friend-table { width: 100%; box-shadow: var(--box-shadow-card); border: 1px solid var(--color-border-default); }
 .activity-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.person-cell { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; }
+.village-tag { font-size: 0.8rem; flex-shrink: 0; }
 .notes-icon { cursor: pointer; color: var(--color-text-dim); }
 .notes-popover { max-width: 24rem; white-space: pre-wrap; }
 :deep(.p-datatable-tbody > tr > td) { padding: 0.4rem 0.75rem; }

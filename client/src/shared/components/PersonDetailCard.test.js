@@ -317,3 +317,17 @@ describe('PersonDetailCard — birth month', () => {
     expect(screen.queryByText('Dates')).toBeNull()
   })
 })
+
+describe('PersonDetailCard — history slot', () => {
+  it('sits inside the card, above the map', () => {
+    const { container } = render(PersonDetailCard, {
+      props: { person: { ...base, address: '1 Main St', city: 'Warwick', state: 'RI' }, personType: 'member' },
+      slots: { history: '<p data-testid="slotted">history</p>' },
+      global: { plugins: [PrimeVue] }
+    })
+    const slotted = screen.getByTestId('slotted')
+    const map = container.querySelector('.map-section')
+    expect(container.querySelector('.detail-card').contains(slotted)).toBe(true)
+    expect(slotted.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})

@@ -9,6 +9,7 @@ import { useAnalytics } from '../../../shared/composables/useAnalytics.js'
 import { useStatusSeverity } from '../../../shared/composables/useStatusSeverity.js'
 import { formatServiceDate, serviceDateTimeSortKey } from '../lib/timeFields.js'
 import { summarize } from '../lib/destinations.js'
+import { requestMemberVillageTag, requestVolunteerVillageTag } from '../../FriendList/lib/villageTag.js'
 
 defineOptions({ name: 'ServiceRequestTable' })
 
@@ -32,7 +33,12 @@ const props = defineProps({
   showVolunteerColumn: { type: Boolean, default: true },
   // Phone cards shown at first, with "Show more" adding as many again. null
   // shows every card (the lists, which narrow by filters instead).
-  cardStep: { type: Number, default: null }
+  cardStep: { type: Number, default: null },
+  // Tags the name of anyone from outside this village with their own village.
+  // null (the lists) tags no one.
+  tagVillageId: { type: String, default: null },
+  // false where the viewer may not open every row (a village page's History).
+  clickable: { type: Boolean, default: true }
 })
 
 const emit = defineEmits(['row-click'])
@@ -125,6 +131,10 @@ const cardCount = ref(props.cardStep)
 const cardRows = computed(() =>
   cardCount.value == null ? sortedRows.value : sortedRows.value.slice(0, cardCount.value))
 
+function onRowClick (event) {
+  if (props.clickable) emit('row-click', event)
+}
+
 const rowClass = computed(() => {
   const id = props.flashRowId
   return (row) => String(row.serviceRequestId) === String(id) ? 'row-flash' : null
@@ -148,21 +158,22 @@ const rowClass = computed(() => {
     <DataTable
       v-else
       :value="sortedRows"
-      row-hover
+      :row-hover="clickable"
       paginator
       :rows="pageRows"
       :sort-field="noopSortField"
       :sort-order="sortOrderRef"
       @sort="onSort"
       class="request-table-responsive desktop-only"
+      :class="{ 'not-clickable': !clickable }"
       :row-class="rowClass"
       :pt="{
         tableContainer: { style: 'overflow: visible;' },
         thead: { style: 'top: var(--breadcrumb-height); z-index: 1;' },
         headerRow: { style: 'background: var(--color-background-light);' },
-        bodyRow: { style: { cursor: 'pointer' } }
+        bodyRow: { style: { cursor: clickable ? 'pointer' : 'default' } }
       }"
-      @row-click="(event) => emit('row-click', event)"
+      @row-click="onRowClick"
       @filter="trackEvent('filter_applied')"
     >
       <template #paginatorcontainer="footer">
@@ -183,8 +194,22 @@ const rowClass = computed(() => {
           <Tag :value="slotProps.data.status" :severity="getStatusSeverity(slotProps.data.status)" />
         </template>
       </Column>
-      <Column v-if="showMemberColumn" field="memberFullName" header="Member" sortable style="width: 15%"></Column>
-      <Column v-if="showVolunteerColumn" field="volunteerFullName" header="Volunteer" sortable style="width: 15%"></Column>
+      <Column v-if="showMemberColumn" field="memberFullName" header="Member" sortable style="width: 15%">
+        <template #body="slotProps">
+          <span class="person-cell">
+            {{ slotProps.data.memberFullName }}
+            <Tag v-if="requestMemberVillageTag(slotProps.data, tagVillageId)" :value="requestMemberVillageTag(slotProps.data, tagVillageId)" severity="secondary" class="village-tag" />
+          </span>
+        </template>
+      </Column>
+      <Column v-if="showVolunteerColumn" field="volunteerFullName" header="Volunteer" sortable style="width: 15%">
+        <template #body="slotProps">
+          <span class="person-cell">
+            {{ slotProps.data.volunteerFullName }}
+            <Tag v-if="requestVolunteerVillageTag(slotProps.data, tagVillageId)" :value="requestVolunteerVillageTag(slotProps.data, tagVillageId)" severity="secondary" class="village-tag" />
+          </span>
+        </template>
+      </Column>
       <Column field="firstCity" header="Destination" sortable style="width: 13%">
         <template #body="slotProps">{{ summarize(slotProps.data.destinations, 'city') }}</template>
       </Column>
@@ -206,16 +231,16 @@ const rowClass = computed(() => {
         v-for="request in cardRows"
         :key="request.serviceRequestId"
         class="request-card"
-        :class="{ 'row-flash': String(request.serviceRequestId) === String(flashRowId) }"
-        @click="emit('row-click', { data: request })"
+        :class="{ 'row-flash': String(request.serviceRequestId) === String(flashRowId), 'not-clickable': !clickable }"
+        @click="onRowClick({ data: request })"
       >
         <div class="card-header">
           <h3>{{ request.serviceName ?? 'Service Request' }}</h3>
           <span class="status-badge" :data-status="request.status">{{ request.status ?? '—' }}</span>
         </div>
         <div class="card-row"><span class="label">#:</span><span>{{ request.displayNumber ?? '—' }}</span></div>
-        <div v-if="showMemberColumn" class="card-row"><span class="label">Member:</span><span>{{ request.memberFullName ?? '—' }}</span></div>
-        <div v-if="showVolunteerColumn" class="card-row"><span class="label">Volunteer:</span><span>{{ request.volunteerFullName ?? '—' }}</span></div>
+        <div v-if="showMemberColumn" class="card-row"><span class="label">Member:</span><span class="person-cell">{{ request.memberFullName ?? '—' }}<Tag v-if="requestMemberVillageTag(request, tagVillageId)" :value="requestMemberVillageTag(request, tagVillageId)" severity="secondary" class="village-tag" /></span></div>
+        <div v-if="showVolunteerColumn" class="card-row"><span class="label">Volunteer:</span><span class="person-cell">{{ request.volunteerFullName ?? '—' }}<Tag v-if="requestVolunteerVillageTag(request, tagVillageId)" :value="requestVolunteerVillageTag(request, tagVillageId)" severity="secondary" class="village-tag" /></span></div>
         <div class="card-row"><span class="label">Start:</span><span>{{ formatServiceDate(request.serviceDate, { weekday: true }) || '—' }}</span></div>
         <div class="card-row"><span class="label">City:</span><span>{{ summarize(request.destinations, 'city') || '—' }}</span></div>
       </div>
@@ -233,10 +258,15 @@ const rowClass = computed(() => {
 <style scoped>
 .loading-state, .error-state, .empty-state { padding: 2rem; text-align: center; color: var(--color-text-dim); }
 .request-table-responsive { width: 100%; cursor: pointer; box-shadow: var(--box-shadow-card); border: 1px solid var(--color-border-default); }
+.request-table-responsive.not-clickable { cursor: default; }
+.person-cell { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; }
+.village-tag { font-size: 0.8rem; flex-shrink: 0; }
 .row-actions { display: flex; gap: 0.25rem; }
 .request-cards { display: flex; flex-direction: column; gap: 1rem; }
 .request-card { background: var(--color-background-light); border: 1px solid var(--color-border-default); border-radius: 8px; padding: 1rem; cursor: pointer; transition: box-shadow 0.2s ease; }
 .request-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+.request-card.not-clickable { cursor: default; }
+.request-card.not-clickable:hover { box-shadow: none; }
 .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem; }
 .card-header h3 { margin: 0; font-size: 1rem; color: var(--color-text-primary); }
 .status-badge { font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 4px; background: var(--color-background-subtle); }

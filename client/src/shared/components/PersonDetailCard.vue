@@ -496,6 +496,8 @@ const copyEmail = async (email) => {
           <span class="value">{{ person.emergencyContactEmail }}</span>
         </div>
       </div>
+      <!-- The hosting page's PersonHistory: panels like the sections above. -->
+      <slot name="history" />
       <div v-if="mapAddress" class="map-section">
         <button class="map-toggle" @click="toggleMap">
             {{ showMap ? 'Always Hide Maps' : 'Always Show Maps' }}

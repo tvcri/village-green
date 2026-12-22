@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { getPerson } from '../../PersonList/api/personApi.js'
 import PersonDetailCard from '../../../shared/components/PersonDetailCard.vue'
+import PersonHistory from '../../PersonList/components/PersonHistory.vue'
 
 const route = useRoute()
 
@@ -28,7 +29,16 @@ const member = computed(() => {
 
 <template>
   <div class="member-detail">
-    <PersonDetailCard v-if="member" :person="member" person-type="member" />
+    <PersonDetailCard v-if="member" :person="member" person-type="member">
+      <template #history>
+        <PersonHistory
+          :person-id="String(member.personId)"
+          :village-id="member.village?.villageId ?? null"
+          :has-member="(member.activeAs ?? []).includes('member')"
+          village-page
+        />
+      </template>
+    </PersonDetailCard>
   </div>
 </template>
 
