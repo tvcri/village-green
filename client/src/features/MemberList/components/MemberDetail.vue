@@ -29,14 +29,16 @@ const member = computed(() => {
 
 <template>
   <div class="member-detail">
-    <PersonDetailCard v-if="member" :person="member" person-type="member" />
-    <PersonHistory
-      v-if="member"
-      :person-id="String(member.personId)"
-      :village-id="member.village?.villageId ?? null"
-      :has-member="(member.activeAs ?? []).includes('member')"
-      village-page
-    />
+    <PersonDetailCard v-if="member" :person="member" person-type="member">
+      <template #history>
+        <PersonHistory
+          :person-id="String(member.personId)"
+          :village-id="member.village?.villageId ?? null"
+          :has-member="(member.activeAs ?? []).includes('member')"
+          village-page
+        />
+      </template>
+    </PersonDetailCard>
   </div>
 </template>
 

@@ -29,14 +29,16 @@ const volunteer = computed(() => {
 
 <template>
   <div class="volunteer-detail">
-    <PersonDetailCard v-if="volunteer" :person="volunteer" person-type="volunteer" />
-    <PersonHistory
-      v-if="volunteer"
-      :person-id="String(volunteer.personId)"
-      :village-id="volunteer.village?.villageId ?? null"
-      :has-volunteer="(volunteer.activeAs ?? []).includes('volunteer')"
-      village-page
-    />
+    <PersonDetailCard v-if="volunteer" :person="volunteer" person-type="volunteer">
+      <template #history>
+        <PersonHistory
+          :person-id="String(volunteer.personId)"
+          :village-id="volunteer.village?.villageId ?? null"
+          :has-volunteer="(volunteer.activeAs ?? []).includes('volunteer')"
+          village-page
+        />
+      </template>
+    </PersonDetailCard>
   </div>
 </template>
 

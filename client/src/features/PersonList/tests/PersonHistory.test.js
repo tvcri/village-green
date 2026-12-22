@@ -62,9 +62,9 @@ describe('PersonHistory', () => {
 
   it('a member gets the two member blocks and no volunteer calls', async () => {
     mount({ hasMember: true })
-    expect(await screen.findByText('Service requests (as member)')).toBeInTheDocument()
-    expect(screen.getByText('Friendly calls & visits (as member)')).toBeInTheDocument()
-    expect(screen.queryByText('Service requests (as volunteer)')).toBeNull()
+    expect(await screen.findByText('Service Request History (as member)')).toBeInTheDocument()
+    expect(screen.getByText('Friendly Calls & Visits History (as member)')).toBeInTheDocument()
+    expect(screen.queryByText('Service Request History (as volunteer)')).toBeNull()
     expect(calls()).toEqual([
       ['getServiceRequests', { memberPersonId: '5', serviceDateStart: '2000-01-01' }],
       ['getFriends', { memberPersonId: '5' }]
@@ -73,19 +73,19 @@ describe('PersonHistory', () => {
 
   it('someone who is both gets all four blocks, titled without "driven"', async () => {
     mount({ hasMember: true, hasVolunteer: true })
-    await screen.findByText('History')
+    await screen.findByTestId('person-history')
     const titles = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)
     expect(titles).toEqual([
-      'Service requests (as member)', 'Service requests (as volunteer)',
-      'Friendly calls & visits (as member)', 'Friendly calls & visits (as volunteer)'
+      'Service Request History (as member)', 'Service Request History (as volunteer)',
+      'Friendly Calls & Visits History (as member)', 'Friendly Calls & Visits History (as volunteer)'
     ])
   })
 
   it('without friend:read only the service request blocks show', async () => {
     federation = ['sr:read']
     mount({ hasMember: true, hasVolunteer: true })
-    await screen.findByText('Service requests (as member)')
-    expect(screen.queryByText(/Friendly calls/)).toBeNull()
+    await screen.findByText('Service Request History (as member)')
+    expect(screen.queryByText(/Friendly Calls/)).toBeNull()
     expect(calls().every(([op]) => op === 'getServiceRequests')).toBe(true)
   })
 
@@ -93,7 +93,7 @@ describe('PersonHistory', () => {
     federation = []
     byVillage = { 1: ['sr:read', 'friend:read'] }
     mount({ hasMember: true })
-    await screen.findByText('Service requests (as member)')
+    await screen.findByText('Service Request History (as member)')
     expect(calls()).toEqual([
       ['getServiceRequests', { memberPersonId: '5', villageId: ['1'], serviceDateStart: '2000-01-01' }],
       ['getFriends', { memberPersonId: '5', villageId: ['1'] }]
@@ -201,14 +201,14 @@ describe('PersonHistory', () => {
 
     it('titles the blocks without a role', async () => {
       mount({ villagePage: true, hasVolunteer: true })
-      await screen.findByText('History')
+      await screen.findByTestId('person-history')
       expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent))
-        .toEqual(['Service requests', 'Friendly calls & visits'])
+        .toEqual(['Service Request History', 'Friendly Calls & Visits History'])
     })
 
     it('asks for a volunteer\'s requests in every village', async () => {
       mount({ villagePage: true, hasVolunteer: true })
-      await screen.findByText('Service requests')
+      await screen.findByText('Service Request History')
       expect(calls()).toEqual([
         ['getServiceRequests', { volunteerPersonId: '5', serviceDateStart: '2000-01-01' }],
         ['getFriends', { volunteerPersonId: '5', villageId: ['1'] }]

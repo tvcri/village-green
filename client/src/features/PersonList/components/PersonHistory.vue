@@ -1,9 +1,9 @@
 <script setup>
-// The History section under the map on the Hub person page (VG-202612-562), so
-// staff can answer a member's call without searching the request and Friends
-// lists, and on the village member and volunteer pages for village leads
-// (VG-202612-566). Up to four blocks: service requests and Friends reports, each as
-// member and as volunteer.
+// A person's history, as panels in PersonDetailCard's history slot. On the Hub
+// person page (VG-202612-562) staff can answer a member's call without
+// searching the request and Friends lists; the village member and volunteer
+// pages show it to village leads (VG-202612-566). Up to four blocks: service
+// requests and Friends reports, each as member and as volunteer.
 //
 // A block shows when the person has that role's record (base table, so a
 // dropped member or inactive volunteer keeps their history) AND the viewer
@@ -51,25 +51,25 @@ const blocks = computed(() => {
   const title = (name, role) => (props.villagePage ? name : `${name} (as ${role})`)
   const list = [
     {
-      key: 'sr-member', kind: 'sr', role: 'member', title: title('Service requests', 'member'),
+      key: 'sr-member', kind: 'sr', role: 'member', title: title('Service Request History', 'member'),
       show: props.hasMember && sr,
       load: () => getServiceRequests({ ...sr, memberPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: title('Service requests', 'volunteer'),
+      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: title('Service Request History', 'volunteer'),
       show: props.hasVolunteer && sr,
       // No village: the volunteer's home village opens their requests in every
       // village, and naming one would narrow the list to it.
       load: () => getServiceRequests({ volunteerPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'friend-member', kind: 'friend', role: 'member', title: title('Friendly calls & visits', 'member'),
+      key: 'friend-member', kind: 'friend', role: 'member', title: title('Friendly Calls & Visits History', 'member'),
       show: props.hasMember && friend,
       // getFriends takes one village id and wraps it in an array itself.
       load: () => getFriends({ villageId: friend?.villageId?.[0], memberPersonId: pid })
     },
     {
-      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: title('Friendly calls & visits', 'volunteer'),
+      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: title('Friendly Calls & Visits History', 'volunteer'),
       show: props.hasVolunteer && friend,
       load: () => getFriends({ villageId: friend?.villageId?.[0], volunteerPersonId: pid })
     }
@@ -118,8 +118,7 @@ function openRequest (event) {
 </script>
 
 <template>
-  <section v-if="blocks.length" class="person-history" data-testid="person-history">
-    <h2>History</h2>
+  <section v-if="blocks.length" aria-label="History" data-testid="person-history">
     <div v-for="block in blocks" :key="block.key" class="history-block" :data-testid="`history-${block.key}`">
       <div class="block-header">
         <h3>{{ block.title }}</h3>
@@ -149,12 +148,24 @@ function openRequest (event) {
 </template>
 
 <style scoped>
-/* No wider than PersonDetailCard above it. */
-.person-history { margin-top: 2rem; max-width: 1100px; }
-.person-history h2 { margin: 0 0 1rem; color: var(--color-text-primary); }
-.history-block { margin-bottom: 2rem; }
-.block-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.5rem; }
-.block-header h3 { margin: 0; font-size: 1.05rem; color: var(--color-text-primary); }
+/* Each block is a panel like PersonDetailCard's own .section. */
+.history-block {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem 1.25rem;
+  background: var(--color-panel-bg);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+}
+.history-block :deep(.p-datatable) { box-shadow: none; }
+.block-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
+.block-header h3 { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--color-text-primary); }
 .block-summary { color: var(--color-text-dim); font-size: 0.9rem; }
 .block-note { margin: 0; color: var(--color-text-dim); }
+
+/* The panel leaves the tables less room than a page does, so they give way to
+   their cards sooner than their own 768px: where the card's sections narrow. */
+@media (max-width: 900px) {
+  .history-block :deep(.desktop-only) { display: none; }
+  .history-block :deep(.mobile-only) { display: flex; }
+}
 </style>
