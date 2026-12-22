@@ -1,5 +1,5 @@
 <script setup>
-// A person's history, as panels in PersonDetailCard's history slot. On the Hub
+// A person's history, one panel in PersonDetailCard's history slot. On the Hub
 // person page (VG-202612-562) staff can answer a member's call without
 // searching the request and Friends lists; the village member and volunteer
 // pages show it to village leads (VG-202612-566). Up to four blocks: service
@@ -51,25 +51,25 @@ const blocks = computed(() => {
   const title = (name, role) => (props.villagePage ? name : `${name} (as ${role})`)
   const list = [
     {
-      key: 'sr-member', kind: 'sr', role: 'member', title: title('Service Request History', 'member'),
+      key: 'sr-member', kind: 'sr', role: 'member', title: title('Service requests', 'member'),
       show: props.hasMember && sr,
       load: () => getServiceRequests({ ...sr, memberPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: title('Service Request History', 'volunteer'),
+      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: title('Service requests', 'volunteer'),
       show: props.hasVolunteer && sr,
       // No village: the volunteer's home village opens their requests in every
       // village, and naming one would narrow the list to it.
       load: () => getServiceRequests({ volunteerPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'friend-member', kind: 'friend', role: 'member', title: title('Friendly Calls & Visits History', 'member'),
+      key: 'friend-member', kind: 'friend', role: 'member', title: title('Friendly calls & visits', 'member'),
       show: props.hasMember && friend,
       // getFriends takes one village id and wraps it in an array itself.
       load: () => getFriends({ villageId: friend?.villageId?.[0], memberPersonId: pid })
     },
     {
-      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: title('Friendly Calls & Visits History', 'volunteer'),
+      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: title('Friendly calls & visits', 'volunteer'),
       show: props.hasVolunteer && friend,
       load: () => getFriends({ villageId: friend?.villageId?.[0], volunteerPersonId: pid })
     }
@@ -118,10 +118,11 @@ function openRequest (event) {
 </script>
 
 <template>
-  <section v-if="blocks.length" aria-label="History" data-testid="person-history">
+  <section v-if="blocks.length" class="person-history" data-testid="person-history">
+    <h3>History</h3>
     <div v-for="block in blocks" :key="block.key" class="history-block" :data-testid="`history-${block.key}`">
       <div class="block-header">
-        <h3>{{ block.title }}</h3>
+        <h4>{{ block.title }}</h4>
         <span v-if="results[block.key] && !results[block.key].loading && !results[block.key].error && results[block.key].rows.length"
               class="block-summary" data-testid="history-summary">{{ summary(block) }}</span>
       </div>
@@ -148,17 +149,28 @@ function openRequest (event) {
 </template>
 
 <style scoped>
-/* Each block is a panel like PersonDetailCard's own .section. */
-.history-block {
+/* A panel like PersonDetailCard's own .section, with its blue eyebrow over each
+   block. The blocks are tall, so they stand further apart than subgroups do. */
+.person-history {
   margin: 1rem 0;
   padding: 1rem 1.25rem 1.25rem;
   background: var(--color-panel-bg);
   border: 1px solid var(--color-panel-border);
   border-radius: 12px;
 }
+.person-history h3 { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--color-text-primary); }
+.history-block { margin-top: 1rem; }
+.history-block + .history-block { margin-top: 2rem; }
 .history-block :deep(.p-datatable) { box-shadow: none; }
-.block-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
-.block-header h3 { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--color-text-primary); }
+.block-header { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.5rem; }
+.block-header h4 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--p-primary-color);
+}
 .block-summary { color: var(--color-text-dim); font-size: 0.9rem; }
 .block-note { margin: 0; color: var(--color-text-dim); }
 
