@@ -165,7 +165,27 @@ module.exports.getServiceRequest = async function (serviceRequestId, projections
   return rows[0] ?? null
 }
 
-module.exports.getServiceRequests = async function ({ villageIdsGranted, status, villageId, hasNotifications, serviceDateStart, serviceDateEnd, memberPersonId, volunteerPersonId, excludeHubCancelled = false }) {
+// What a caller sees of a request in a village they have no sr:read for, when
+// reading their own volunteer's history: only what the history table shows.
+// An allowlist, so a column added to the list later stays out until chosen.
+const OUTSIDE_VILLAGE_FIELDS = [
+  'serviceRequestId', 'requestNumber', 'villageId', 'villageName', 'memberFullName',
+  'volunteerFullName', 'volunteerVillageId', 'volunteerVillageName',
+  'status', 'serviceName', 'serviceDate'
+]
+function outsideVillageRow (row) {
+  const kept = Object.fromEntries(OUTSIDE_VILLAGE_FIELDS.map(f => [f, row[f]]))
+  // The schema requires every destination key; only the city is shown.
+  kept.destinations = row.destinations.map(d => ({
+    destination: null, address: null, city: d.city, state: null, zip: null, phone: null
+  }))
+  return kept
+}
+
+// volunteerHistory: the caller may read every request of volunteerPersonId
+// (the controller decided). Rows outside villageIdsGranted are cut down to
+// outsideVillageRow instead of being left out.
+module.exports.getServiceRequests = async function ({ villageIdsGranted, status, villageId, hasNotifications, serviceDateStart, serviceDateEnd, memberPersonId, volunteerPersonId, volunteerHistory = false, excludeHubCancelled = false }) {
   const columns = [
     'CAST(sr.id AS CHAR) AS serviceRequestId',
     'sr.requestNumber',
@@ -177,6 +197,8 @@ module.exports.getServiceRequests = async function ({ villageIdsGranted, status,
     'CAST(sr.volunteerPersonId AS CHAR) AS volunteerPersonId',
     'CAST(vol.id AS CHAR) AS volunteerId',
     'vp.fullName AS volunteerFullName',
+    'CAST(vv.id AS CHAR) AS volunteerVillageId',
+    'vv.name AS volunteerVillageName',
     'sr.status AS status',
     'sr.serviceName',
     'sr.transportationType',
@@ -222,11 +244,12 @@ module.exports.getServiceRequests = async function ({ villageIdsGranted, status,
     'LEFT JOIN person mp ON sr.memberPersonId = mp.id',
     'LEFT JOIN volunteer vol ON sr.volunteerPersonId = vol.personId',
     'LEFT JOIN person vp ON sr.volunteerPersonId = vp.id',
+    'LEFT JOIN village vv ON vp.villageId = vv.id',
     'LEFT JOIN user_data ud ON sr.createdUserId = ud.userId'
   ])
   const predicates = { statements: [], binds: [] }
 
-  if (villageIdsGranted !== null) {
+  if (villageIdsGranted !== null && !volunteerHistory) {
     // Non-federation caller: restrict to the villages they were granted
     // sr:read in. villageIdsGranted === null means a federation-wide read,
     // which is unrestricted here.
@@ -290,6 +313,9 @@ module.exports.getServiceRequests = async function ({ villageIdsGranted, status,
   const orderBy = ['sr.serviceDate DESC', 'sr.startTime DESC']
   const sql = dbUtils.makeQueryString({ columns, joins, predicates, orderBy, format: true })
   const [rows] = await dbUtils.pool.query(sql)
+  if (volunteerHistory && villageIdsGranted !== null) {
+    return rows.map(r => villageIdsGranted.includes(r.villageId) ? r : outsideVillageRow(r))
+  }
   return rows
 }
 

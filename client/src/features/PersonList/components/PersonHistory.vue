@@ -1,7 +1,8 @@
 <script setup>
-// The History section under the map on the person page (VG-202612-562), so
+// The History section under the map on the Hub person page (VG-202612-562), so
 // staff can answer a member's call without searching the request and Friends
-// lists. Up to four blocks: service requests and Friends reports, each as
+// lists, and on the village member and volunteer pages for village leads
+// (VG-202612-566). Up to four blocks: service requests and Friends reports, each as
 // member and as volunteer.
 //
 // A block shows when the person has that role's record (base table, so a
@@ -22,7 +23,11 @@ const props = defineProps({
   personId: { type: String, required: true },
   villageId: { type: String, default: null },
   hasMember: { type: Boolean, default: false },
-  hasVolunteer: { type: Boolean, default: false }
+  hasVolunteer: { type: Boolean, default: false },
+  // The village member or volunteer page: one role, so the titles don't name
+  // it; rows open nothing, since a village lead may not open another village's
+  // request; and Hub cancelled requests stay out, as on the village's list.
+  villagePage: { type: Boolean, default: false }
 })
 
 const router = useRouter()
@@ -43,31 +48,38 @@ const blocks = computed(() => {
   const sr = scopeFor('sr:read')
   const friend = scopeFor('friend:read')
   const pid = props.personId
+  const title = (name, role) => (props.villagePage ? name : `${name} (as ${role})`)
   const list = [
     {
-      key: 'sr-member', kind: 'sr', role: 'member', title: 'Service requests (as member)',
+      key: 'sr-member', kind: 'sr', role: 'member', title: title('Service requests', 'member'),
       show: props.hasMember && sr,
       load: () => getServiceRequests({ ...sr, memberPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: 'Service requests (as volunteer)',
+      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: title('Service requests', 'volunteer'),
       show: props.hasVolunteer && sr,
-      load: () => getServiceRequests({ ...sr, volunteerPersonId: pid, serviceDateStart: ALL_TIME })
+      // No village: the volunteer's home village opens their requests in every
+      // village, and naming one would narrow the list to it.
+      load: () => getServiceRequests({ volunteerPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'friend-member', kind: 'friend', role: 'member', title: 'Friendly calls & visits (as member)',
+      key: 'friend-member', kind: 'friend', role: 'member', title: title('Friendly calls & visits', 'member'),
       show: props.hasMember && friend,
       // getFriends takes one village id and wraps it in an array itself.
       load: () => getFriends({ villageId: friend?.villageId?.[0], memberPersonId: pid })
     },
     {
-      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: 'Friendly calls & visits (as volunteer)',
+      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: title('Friendly calls & visits', 'volunteer'),
       show: props.hasVolunteer && friend,
       load: () => getFriends({ villageId: friend?.villageId?.[0], volunteerPersonId: pid })
     }
   ]
   return list.filter(b => b.show)
 })
+
+function visibleRows (block, rows) {
+  return props.villagePage && block.kind === 'sr' ? rows.filter(r => r.status !== 'Hub cancelled') : rows
+}
 
 // key -> { rows, loading, error }
 const results = reactive({})
@@ -81,7 +93,7 @@ watch(
       results[block.key] = entry
       const forPerson = props.personId
       block.load()
-        .then(rows => { if (props.personId === forPerson) entry.rows = rows ?? [] })
+        .then(rows => { if (props.personId === forPerson) entry.rows = visibleRows(block, rows ?? []) })
         .catch(err => { entry.error = err })
         .finally(() => { entry.loading = false })
     }
@@ -127,15 +139,18 @@ function openRequest (event) {
         :show-member-column="block.role !== 'member'"
         :show-volunteer-column="block.role !== 'volunteer'"
         :card-step="10"
+        :tag-village-id="villageId"
+        :clickable="!villagePage"
         @row-click="openRequest"
       />
-      <PersonFriendTable v-else :rows="results[block.key].rows" :person-role="block.role" />
+      <PersonFriendTable v-else :rows="results[block.key].rows" :person-role="block.role" :tag-village-id="villageId" />
     </div>
   </section>
 </template>
 
 <style scoped>
-.person-history { margin-top: 2rem; }
+/* No wider than PersonDetailCard above it. */
+.person-history { margin-top: 2rem; max-width: 1100px; }
 .person-history h2 { margin: 0 0 1rem; color: var(--color-text-primary); }
 .history-block { margin-bottom: 2rem; }
 .block-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.5rem; }

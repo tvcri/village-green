@@ -173,4 +173,70 @@ describe('PersonHistory', () => {
     await fireEvent.click(within(frBlock).getByRole('button', { name: 'Show more (2 left)' }))
     expect(frBlock.querySelectorAll('.friend-card')).toHaveLength(12)
   })
+
+  it('tags the other person with their village when it differs from this person\'s', async () => {
+    const member = (villageId, villageName) => ({ personId: '1', fullName: 'Griffin, Peter', villageId, villageName })
+    const volunteer = (villageId, villageName) => ({ personId: '2', fullName: 'Swanson, Joe', villageId, villageName })
+    answers.srMember = [sr('1', 'Completed', { villageId: '1', villageName: 'Quahog', volunteerVillageId: '3', volunteerVillageName: 'Edgewood' })]
+    answers.srVolunteer = [
+      sr('2', 'Completed', { villageId: '7', villageName: 'Warwick' }),
+      sr('3', 'Completed', { villageId: '1', villageName: 'Quahog' })
+    ]
+    answers.friendMember = [fr('9', { member: member('1', 'Quahog'), volunteer: volunteer('3', 'Edgewood') })]
+    answers.friendVolunteer = [fr('10', { member: member('7', 'Warwick'), volunteer: volunteer('1', 'Quahog') })]
+    mount({ hasMember: true, hasVolunteer: true })
+    // Table and phone cards both render in jsdom, so each tag appears twice.
+    for (const [key, tag] of [['sr-member', 'Edgewood'], ['sr-volunteer', 'Warwick'], ['friend-member', 'Edgewood'], ['friend-volunteer', 'Warwick']]) {
+      const block = await screen.findByTestId(`history-${key}`)
+      expect(await within(block).findAllByText(tag)).toHaveLength(2)
+    }
+    expect(screen.queryByText('Quahog')).toBeNull()
+  })
+
+  describe('on a village page', () => {
+    beforeEach(() => {
+      federation = []
+      byVillage = { 1: ['sr:read', 'friend:read'] }
+    })
+
+    it('titles the blocks without a role', async () => {
+      mount({ villagePage: true, hasVolunteer: true })
+      await screen.findByText('History')
+      expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent))
+        .toEqual(['Service requests', 'Friendly calls & visits'])
+    })
+
+    it('asks for a volunteer\'s requests in every village', async () => {
+      mount({ villagePage: true, hasVolunteer: true })
+      await screen.findByText('Service requests')
+      expect(calls()).toEqual([
+        ['getServiceRequests', { volunteerPersonId: '5', serviceDateStart: '2000-01-01' }],
+        ['getFriends', { volunteerPersonId: '5', villageId: ['1'] }]
+      ])
+    })
+
+    it('leaves Hub cancelled requests out of the rows and the summary', async () => {
+      answers.srMember = [sr('1', 'Completed'), sr('2', 'Hub cancelled')]
+      mount({ villagePage: true, hasMember: true })
+      const block = await screen.findByTestId('history-sr-member')
+      expect(await within(block).findByText('1 request · 1 Completed')).toBeInTheDocument()
+      expect(within(block).queryByText('Hub cancelled')).toBeNull()
+    })
+
+    it('rows and cards open nothing', async () => {
+      answers.srVolunteer = [sr('42', 'Completed')]
+      mount({ villagePage: true, hasVolunteer: true })
+      const block = await screen.findByTestId('history-sr-volunteer')
+      const cells = await within(block).findAllByText('Ride: Medical Appnt')
+      expect(cells).toHaveLength(2)
+      for (const cell of cells) await fireEvent.click(cell)
+      expect(push).not.toHaveBeenCalled()
+    })
+  })
+
+  it('the Hub person page still shows Hub cancelled requests', async () => {
+    answers.srMember = [sr('2', 'Hub cancelled')]
+    mount({ hasMember: true })
+    expect(await screen.findByText('1 request · 1 Hub cancelled')).toBeInTheDocument()
+  })
 })

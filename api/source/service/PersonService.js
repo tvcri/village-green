@@ -587,6 +587,12 @@ async function queryPersons (inPredicates = {}, inOptions = {}) {
   return rows
 }
 
+// The person's home village id, or null when they have none or don't exist.
+module.exports.getHomeVillageId = async function (personId) {
+  const [[row]] = await dbUtils.pool.query('SELECT villageId FROM person WHERE id = ?', [personId])
+  return row?.villageId ?? null
+}
+
 // openRequestCount is opt-in: most callers want the person only for its village
 // or role rows, and the count is a subquery over service_request.
 module.exports.getPerson = async function (personId, projections = [], userObject = null, { openRequestCount = false } = {}) {

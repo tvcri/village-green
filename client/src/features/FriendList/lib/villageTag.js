@@ -27,3 +27,18 @@ export function volunteerVillageTag (volunteer, member, contextVillageId) {
   if (contextVillageId != null) return outsideVillage(volunteer, contextVillageId)
   return outsideVillage(volunteer, villageOf(member)?.id ?? null)
 }
+
+// The same tags for a service request row, whose people are flat columns. The
+// request's village is its member's village.
+export function requestMemberVillageTag (row, contextVillageId) {
+  return villageNameUnless(row.villageId, row.villageName, contextVillageId)
+}
+
+export function requestVolunteerVillageTag (row, contextVillageId) {
+  return villageNameUnless(row.volunteerVillageId, row.volunteerVillageName, contextVillageId)
+}
+
+function villageNameUnless (villageId, villageName, contextVillageId) {
+  if (contextVillageId == null || villageId == null || !villageName) return null
+  return String(villageId) === String(contextVillageId) ? null : villageName
+}

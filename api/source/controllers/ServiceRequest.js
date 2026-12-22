@@ -2,7 +2,17 @@
 
 const SmError = require('../utils/error')
 const ServiceRequestService = require('../service/ServiceRequestService')
+const PersonService = require('../service/PersonService')
 const { hasPermission } = require('../utils/authz')
+
+// A volunteer's whole request history may be read from the volunteer's home
+// village (VG-202612-566), as with Friends reports. An unknown person or one
+// with no village answers false, so a village caller gets the usual 403.
+async function canReadVolunteerHistory (userObject, volunteerPersonId) {
+  if (!volunteerPersonId) return false
+  const villageId = await PersonService.getHomeVillageId(volunteerPersonId)
+  return hasPermission(userObject, 'sr:read', { villageId })
+}
 
 module.exports.getServiceRequests = async function getServiceRequests (req, res, next) {
   try {
@@ -12,14 +22,17 @@ module.exports.getServiceRequests = async function getServiceRequests (req, res,
     const serviceDateStart = req.query.serviceDateStart
     const serviceDateEnd = req.query.serviceDateEnd
     const { memberPersonId, volunteerPersonId } = req.query
+    let volunteerHistory = false
     if (villageId?.length) {
       if (!villageId.every(vid => hasPermission(req.userObject, 'sr:read', { villageId: vid }))) {
         throw new SmError.PrivilegeError()
       }
     }
     else if (!hasPermission(req.userObject, 'sr:read')) {
-      // No village filter = federation-wide query: requires a federation read.
-      throw new SmError.PrivilegeError()
+      // No village filter = federation-wide query: requires a federation read,
+      // or naming a volunteer from a village the caller reads.
+      volunteerHistory = await canReadVolunteerHistory(req.userObject, volunteerPersonId)
+      if (!volunteerHistory) throw new SmError.PrivilegeError()
     }
     const villageIdsGranted = hasPermission(req.userObject, 'sr:read')
       ? null // federation read: unrestricted
@@ -34,7 +47,8 @@ module.exports.getServiceRequests = async function getServiceRequests (req, res,
       serviceDateStart,
       serviceDateEnd,
       memberPersonId,
-      volunteerPersonId
+      volunteerPersonId,
+      volunteerHistory
     })
     res.json(response)
   }

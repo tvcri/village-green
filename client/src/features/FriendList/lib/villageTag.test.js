@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { memberVillageTag, volunteerVillageTag } from './villageTag.js'
+import { memberVillageTag, volunteerVillageTag, requestMemberVillageTag, requestVolunteerVillageTag } from './villageTag.js'
 
 const warwick = { personId: '9', fullName: 'Smith, Jane', villageId: '7', villageName: 'Warwick' }
 const edgewood = { personId: '4', fullName: 'Jones, Ann', villageId: '3', villageName: 'Edgewood' }
@@ -40,5 +40,20 @@ describe('Hub list: the Village column shows the member\'s village', () => {
   it('never tags a volunteer with no village or an unresolved one', () => {
     expect(volunteerVillageTag(noVillage, edgewood, null)).toBeNull()
     expect(volunteerVillageTag(unresolved, edgewood, null)).toBeNull()
+  })
+})
+
+describe('service request rows', () => {
+  const row = { villageId: '7', villageName: 'Warwick', volunteerVillageId: '3', volunteerVillageName: 'Edgewood' }
+  it('tags whoever is from outside the context village', () => {
+    expect(requestMemberVillageTag(row, '3')).toBe('Warwick')
+    expect(requestVolunteerVillageTag(row, '3')).toBeNull()
+    expect(requestMemberVillageTag(row, '7')).toBeNull()
+    expect(requestVolunteerVillageTag(row, '7')).toBe('Edgewood')
+  })
+  it('tags nobody without a context village, a volunteer or a volunteer\'s village', () => {
+    expect(requestMemberVillageTag(row, null)).toBeNull()
+    expect(requestVolunteerVillageTag(row, null)).toBeNull()
+    expect(requestVolunteerVillageTag({ ...row, volunteerVillageId: null, volunteerVillageName: null }, '7')).toBeNull()
   })
 })

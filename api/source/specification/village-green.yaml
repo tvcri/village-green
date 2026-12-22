@@ -2258,7 +2258,10 @@ paths:
             $ref: '#/components/schemas/PersonId'
         - name: volunteerPersonId
           in: query
-          description: Only requests assigned to this volunteer. Narrows the list; the villageId rule still decides who may read it.
+          description: >-
+            Only requests assigned to this volunteer. Without villageId, a caller who reads service requests
+            in the volunteer's home village gets all of them; requests in villages the caller has no read for
+            carry only the service, status, date, names, villages, number and destination cities.
           schema:
             $ref: '#/components/schemas/PersonId'
         - name: villageId
