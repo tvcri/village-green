@@ -7,6 +7,7 @@ const dbUtils = require('./utils')
 const KeycloakService = require('./KeycloakService')
 const config = require('../utils/config')
 const logger = require('../utils/logger')
+const { sameIdentifier } = require('../utils/identity')
 
 const PIN_TTL_MINUTES = 15
 const ATTEMPT_CAP = 5
@@ -70,24 +71,24 @@ function generateTempPassword() {
 // classifies the full person set); an active volunteer row wins.
 function classifyEligibility(rows) {
   const volunteer = rows.find(r => r.isVolunteer)
-  if (volunteer) return { status: 'volunteer', personId: volunteer.id, firstName: volunteer.firstName }
+  if (volunteer) return { status: 'volunteer', personId: volunteer.id, firstName: volunteer.firstName, email: normalizeEmail(volunteer.email) }
   const member = rows.find(r => r.isMember)
-  if (member) return { status: 'member_only', personId: member.id, firstName: member.firstName }
-  return { status: 'not_found', personId: null, firstName: null }
+  if (member) return { status: 'member_only', personId: member.id, firstName: member.firstName, email: normalizeEmail(member.email) }
+  return { status: 'not_found', personId: null, firstName: null, email: null }
 }
 
 async function getEligibility(email) {
-  // person.email uses a case-insensitive collation; the normalized value
-  // matches mixed-case stored emails without a LOWER() wrapper.
+  // The collation finds mixed-case stored emails through the index, but it also
+  // ignores accents; only an exact match (ignoring case) is this person.
   const [rows] = await dbUtils.pool.query(
-    `SELECT p.id, p.firstName,
+    `SELECT p.id, p.firstName, p.email,
        EXISTS (SELECT 1 FROM active_volunteer av WHERE av.personId = p.id) AS isVolunteer,
        EXISTS (SELECT 1 FROM active_member am WHERE am.personId = p.id) AS isMember
      FROM person p
      WHERE p.email = ?`,
     [email]
   )
-  return classifyEligibility(rows)
+  return classifyEligibility(rows.filter(r => sameIdentifier(r.email, email)))
 }
 
 async function insertRequest({ email, personId, pinHash, kind, outcome, ttlMinutes }) {
@@ -161,7 +162,7 @@ exports.requestEnrollment = async function (rawEmail) {
     await dbUtils.pool.query(
       `INSERT INTO notification_event (eventType, serviceRequestId, payload)
        VALUES ('enroll_ineligible', NULL, ?)`,
-      [JSON.stringify({ email, firstName: eligibility.firstName })]
+      [JSON.stringify({ email: eligibility.email, firstName: eligibility.firstName })]
     )
     return
   }
@@ -192,7 +193,8 @@ exports.requestEnrollment = async function (rawEmail) {
   // Superseded rows are retained (not deleted) as an audit trail of issuance.
   await supersedeLivePins(email)
   await insertRequest({ email, personId: eligibility.personId, pinHash, kind, outcome: 'pin_sent', ttlMinutes: PIN_TTL_MINUTES })
-  sendPinWebhook({ email, pin, firstName: eligibility.firstName, kind })
+  // Sent to the address on file.
+  sendPinWebhook({ email: eligibility.email, pin, firstName: eligibility.firstName, kind })
 }
 
 exports.verifyEnrollment = async function (rawEmail, pin) {
