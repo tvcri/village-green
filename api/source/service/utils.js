@@ -497,6 +497,16 @@ module.exports.sqlTerminalStatus = function (colExpr) {
   return `${colExpr} IN (${list})`
 }
 
+// True when an email column and a username are the same address, ignoring case.
+// The plain comparison reaches person INDEX_email but its collation also
+// ignores accents and character width; the binary one rules those out. LOWER()
+// turns a few other characters into ASCII letters (the Kelvin sign becomes k),
+// which the byte length catches. The SQL counterpart of utils/identity.js
+// sameIdentifier().
+function sqlSameIdentifier (emailCol, usernameCol) {
+  return `${emailCol} = ${usernameCol} and length(${emailCol}) = length(${usernameCol}) and lower(${emailCol}) collate utf8mb4_0900_bin = lower(${usernameCol}) collate utf8mb4_0900_bin`
+}
+
 // Runtime VSS identity (set form). Resolves the ACTIVE VOLUNTEERS behind a
 // username as a JSON array of person ids ('[]' when none match). person is
 // only the email key — one email may map to several persons (shared household
@@ -504,20 +514,17 @@ module.exports.sqlTerminalStatus = function (colExpr) {
 // identity. Filtering here (not downstream) is the invariant: deactivating a
 // volunteer removes them from every surface — list, history, disclosure,
 // release — on the next request. DISTINCT guards the out-of-scope
-// person-with-multiple-volunteer-rows case. Case-insensitivity comes from the
-// utf8mb4_0900_ai_ci collation — no LOWER(), which would defeat person
-// INDEX_email. `usernameCol` is a trusted column expression (e.g.
-// 'ud.username'), never user input.
+// person-with-multiple-volunteer-rows case. `usernameCol` is a trusted column
+// expression (e.g. 'ud.username'), never user input.
 module.exports.sqlResolvedPersonIds = function (usernameCol) {
-  return `(select cast(concat('[', coalesce(group_concat(distinct av.personId), ''), ']') as json) from person p join active_volunteer av on av.personId = p.id where p.email = ${usernameCol})`
+  return `(select cast(concat('[', coalesce(group_concat(distinct av.personId), ''), ']') as json) from person p join active_volunteer av on av.personId = p.id where ${sqlSameIdentifier('p.email', usernameCol)})`
 }
 
 // Companion predicate: true iff ANY person behind the username is an active
-// volunteer. Same email-match rule as sqlResolvedPersonIds (collation
-// case-insensitivity, no LOWER()); used where a boolean beats materializing
-// the id array (queryUsers isVolunteer projection).
+// volunteer. Same email-match rule as sqlResolvedPersonIds; used where a
+// boolean beats materializing the id array (queryUsers isVolunteer projection).
 module.exports.sqlIsActiveVolunteerForUsername = function (usernameCol) {
-  return `exists (select 1 from person p join active_volunteer av on av.personId = p.id where p.email = ${usernameCol})`
+  return `exists (select 1 from person p join active_volunteer av on av.personId = p.id where ${sqlSameIdentifier('p.email', usernameCol)})`
 }
 
 module.exports.sqlGrantees = function ({villageId, villageIds, userId, username, nameMatch, includeColumnVillageId = true, returnCte = false}) {
