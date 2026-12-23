@@ -918,9 +918,7 @@ paths:
               - email
               properties:
                 email:
-                  type: string
-                  minLength: 3
-                  maxLength: 200
+                  $ref: '#/components/schemas/EnrollmentEmail'
       responses:
         '200':
           description: >-
@@ -951,9 +949,7 @@ paths:
               - pin
               properties:
                 email:
-                  type: string
-                  minLength: 3
-                  maxLength: 200
+                  $ref: '#/components/schemas/EnrollmentEmail'
                 pin:
                   type: string
                   pattern: '^[0-9]{6}$'
@@ -1027,9 +1023,7 @@ paths:
               - pin
               properties:
                 email:
-                  type: string
-                  minLength: 3
-                  maxLength: 200
+                  $ref: '#/components/schemas/EnrollmentEmail'
                 pin:
                   type: string
                   pattern: '^[0-9]{6}$'
@@ -4470,6 +4464,12 @@ components:
         email: { type: string, maxLength: 200, nullable: true }
         isPrimary: { type: boolean }
         sequence: { type: integer, minimum: 0, maximum: 127 }
+    EnrollmentEmail:
+      type: string
+      description: The email address registered for the volunteer. Printable ASCII only.
+      minLength: 3
+      maxLength: 200
+      pattern: '^[\x20-\x7E]+$'
     DisabilityId:
       $ref: '#/components/schemas/StringIntId'
     Disability:
