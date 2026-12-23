@@ -119,3 +119,20 @@ test('buildCreateUserPayload omits a name that cleans to nothing', () => {
   assert.equal('firstName' in p, false)
   assert.equal('lastName' in p, false)
 })
+
+test('findUserByUsername ignores a returned account with a different username', async (t) => {
+  const undici = require('undici')
+  const servicePath = require.resolve('../service/KeycloakService')
+  const realFetch = undici.fetch
+  let users
+  const respond = body => ({ ok: true, status: 200, json: async () => body })
+  undici.fetch = async url => respond(url.includes('/token') ? { access_token: 't', expires_in: 300 } : users)
+  delete require.cache[servicePath]
+  t.after(() => { undici.fetch = realFetch; delete require.cache[servicePath] })
+  const fresh = require('../service/KeycloakService')
+
+  users = [{ id: '1', username: 'jan\u00e9@example.com' }]
+  assert.equal(await fresh.findUserByUsername('jane@example.com'), null)
+  users = [{ id: '1', username: 'jan\u00e9@example.com' }, { id: '2', username: 'jane@example.com' }]
+  assert.equal((await fresh.findUserByUsername('Jane@example.com')).id, '2')
+})

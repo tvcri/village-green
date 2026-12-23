@@ -53,7 +53,7 @@ function loadService({ eligibilityRows }) {
   return { svc: require(servicePath), queries }
 }
 
-const VOLUNTEER = [{ id: 42, firstName: 'Vol', isVolunteer: 1, isMember: 0 }]
+const VOLUNTEER = [{ id: 42, firstName: 'Vol', email: 'V@x.com', isVolunteer: 1, isMember: 0 }]
 
 test('requestEnrollment supersedes prior live PINs before inserting the new one', async () => {
   const { svc, queries } = loadService({ eligibilityRows: VOLUNTEER })
@@ -79,11 +79,19 @@ test('supersede targets only this email and only unconsumed pin_sent rows', asyn
 
 test('non-volunteer paths never supersede (no PIN is issued)', async () => {
   const { svc, queries } = loadService({
-    eligibilityRows: [{ id: 9, firstName: 'X', isVolunteer: 0, isMember: 0 }], // not_found
+    eligibilityRows: [{ id: 9, firstName: 'X', email: 'nobody@x.com', isVolunteer: 0, isMember: 0 }], // not_found
   })
   await svc.requestEnrollment('nobody@x.com')
   assert.ok(
     !queries.some(q => /SET outcome = 'superseded'/.test(q.sql)),
     'a not_found audit row must not trigger a supersede'
   )
+})
+
+test('a person whose email is not exactly the one entered is not found', async () => {
+  const { svc, queries } = loadService({ eligibilityRows: [{ ...VOLUNTEER[0], email: 'v@\u00e9x.com' }] })
+  await svc.requestEnrollment('v@ex.com')
+  const insert = queries.find(q => /INSERT INTO enrollment_request/.test(q.sql))
+  assert.ok(insert.binds.includes('not_found'))
+  assert.ok(!insert.binds.includes(42), 'no person is linked')
 })

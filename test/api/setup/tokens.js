@@ -5,7 +5,7 @@
 // The harness sets VG_JWT_AUD_VALUE (see setup/env.js), so every token here
 // carries the matching aud claim — except the wrong/missing-audience specials,
 // which exist to assert the rejection path.
-import { users, scopes } from './fixtures.js'
+import { users, persons, scopes } from './fixtures.js'
 import { config } from './env.js'
 
 const AUD = config.oidc.audience
@@ -39,6 +39,7 @@ export function buildTokens (oidc) {
   }
 
   const fv1 = users.full_v1
+  const [signingKid, { privateKey: signingKey }] = oidc.keys.entries().next().value
 
   // Expired (exp in the past) -> 401 TokenExpiredError.
   tokens.special.expired = oidc.getToken({
@@ -72,14 +73,26 @@ export function buildTokens (oidc) {
     username: fv1.username, name: fv1.name, privileges: [], scope: scopes.full, expiresIn: '1h',
   })
 
+  // Usernames beside full_v1's: only case differs (the same user), an accent
+  // differs (not the same user, though the column's collation says equal).
+  const withUsername = username => oidc.getCustomToken({
+    payload: { ...payloadFor(fv1, scopes.full), preferred_username: username },
+    privateKey: signingKey,
+    options: { algorithm: 'RS256', keyid: signingKid, expiresIn: '1h', allowInsecureKeySizes: true },
+  })
+  tokens.special.usernameOtherCase = withUsername(fv1.username.toUpperCase())
+  tokens.special.usernameAccented = withUsername(fv1.username.replace('e', '\u00e9'))
+  tokens.special.usernameNotAString = withUsername([fv1.username])
+  // An active volunteer's email but for one accent, with no user row.
+  tokens.special.volunteerEmailAccented = withUsername(persons.innsmouthVolunteer.email.replace('e', '\u00e9'))
+
   // Foreign `iss` claim signed by the TRUSTED key. The API never validates iss
   // (jwt.verify gets no `issuer` option), so this token is accepted —
   // characterized in tests/auth/authentication.test.js.
-  const [kid, { privateKey }] = oidc.keys.entries().next().value
   tokens.special.foreignIssuer = oidc.getCustomToken({
     payload: { ...payloadFor(fv1, scopes.full), iss: 'https://idp.evil.example' },
-    privateKey,
-    options: { algorithm: 'RS256', keyid: kid, expiresIn: '1h', allowInsecureKeySizes: true },
+    privateKey: signingKey,
+    options: { algorithm: 'RS256', keyid: signingKid, expiresIn: '1h', allowInsecureKeySizes: true },
   })
 
   // Tampered signature -> 401 (kid valid, signature verification fails).

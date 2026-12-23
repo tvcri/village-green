@@ -4,6 +4,7 @@ const config = require('../utils/config')
 const retry = require('async-retry')
 const { fetch } = require('undici')
 const { safeReadBody } = require('../utils/safeReadBody')
+const { sameIdentifier } = require('../utils/identity')
 
 function parseAuthority(authority) {
   const marker = '/realms/'
@@ -155,7 +156,9 @@ async function findUserByUsername(username) {
   }
 
   const users = await res.json()
-  return users.length > 0 ? users[0] : null
+  // exact=true compares in Keycloak's own database, whose collation can be as
+  // loose as ours. The result gets its password reset or its account deleted.
+  return users.find(u => sameIdentifier(u.username, username)) ?? null
 }
 
 async function updateUsername({ oldUsername, newUsername }) {
