@@ -229,9 +229,9 @@ function trackOperationStats(operationId, durationMs, res) {
       totalResLength: 0,
       minResLength: Infinity,
       maxResLength: 0,
-      clients: {},
-      users: {},
-      errors: {}
+      clients: Object.create(null),
+      users: Object.create(null),
+      errors: Object.create(null)
     }
     if (acceptsRequestBody) {
       requestStats.operationIds[operationId].totalReqLength = 0
@@ -296,9 +296,10 @@ function trackOperationStats(operationId, durationMs, res) {
     stats.elevatedRequests = (stats.elevatedRequests || 0) + 1
   }
 
-  // If projections are defined, track stats for each projection
-  if (res.req.query?.projection?.length > 0) {
-    stats.projections = stats.projections || {}
+  // Track stats for each projection. Only a successful request's values are known
+  // to be in the OAS; any other value would add a key the caller chose.
+  if (res.statusCode < 400 && res.req.query?.projection?.length > 0) {
+    stats.projections = stats.projections || Object.create(null)
     for (const projection of res.req.query.projection) {
       // Ensure the projection stats object exists
       stats.projections[projection] = stats.projections[projection] || {
