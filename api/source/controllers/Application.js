@@ -8,8 +8,9 @@ const { hasPermission } = require('../utils/authz')
 module.exports.extractApplication = async function extractApplication (req, res, next) {
   try {
     // Extraction feeds the person-import flow and each call bills Anthropic
-    // tokens — gate before any file handling. Federation-scoped: import has
-    // no village context until the operator resolves one from the PDF.
+    // tokens. Federation-scoped: import has no village context until the
+    // operator resolves one from the PDF. requestBodies.js makes the same check
+    // before it reads the file.
     if (!hasPermission(req.userObject, 'person:write')) {
       throw new SmError.PrivilegeError()
     }
@@ -18,10 +19,6 @@ module.exports.extractApplication = async function extractApplication (req, res,
     }
     if (req.file.mimetype !== 'application/pdf') {
       throw new SmError.ClientError('File must be a PDF.')
-    }
-    // Anthropic requests cap at 32MB and base64 inflates by 4/3 — reject early.
-    if (req.file.size > 20 * 1024 * 1024) {
-      throw new SmError.ClientError('PDF exceeds the 20MB limit for extraction.')
     }
     const { data, usage } = await ApplicationImportService.extractFromPdf(req.file.buffer)
     // queryVillages returns [] unless allVillages/grants bypass its grant-based
