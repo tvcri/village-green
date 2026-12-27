@@ -4,6 +4,7 @@ const SmError = require('../utils/error');
 const dbUtils = require('./utils')
 const KeycloakService = require('./KeycloakService')
 const AuditService = require('./audit/AuditService')
+const { sameIdentifier } = require('../utils/identity')
 
 const _this = this
 
@@ -664,7 +665,14 @@ exports.getUsersRoleData = async function (userIds) {
   return rows
 }
 
+// The user a token's username identifies, or undefined when there is none yet.
+// Throws when the username is not a string, or when the row found is a
+// different username that the column's collation treats as equal: the caller is
+// not that user, and the unique index leaves no room for a row of their own.
 exports.getUserObject = async function (username) {
+  if (typeof username !== 'string') {
+    throw new SmError.AuthorizeError('Username claim is not a string')
+  }
   const sql = `
   select
     userId,
@@ -700,6 +708,9 @@ exports.getUserObject = async function (username) {
     ud.username = ?`
   const [rows] = await dbUtils.pool.query(sql, [config.privacy.ackIntervalDays, username])
   const row = rows[0]
+  if (row && !sameIdentifier(row.username, username)) {
+    throw new SmError.AuthorizeError('Username does not match the existing user exactly')
+  }
   if (row) {
     // Normalize to strings once; every ownership comparison downstream is
     // string-vs-string (StringIntId bodies, CAST(... AS CHAR) columns).
