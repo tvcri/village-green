@@ -39,17 +39,17 @@ test('generateTempPassword does not repeat', () => {
 
 test('classifyEligibility prefers a volunteer row', () => {
   const rows = [
-    { id: 1, firstName: 'Mem', isVolunteer: 0, isMember: 1 },
-    { id: 2, firstName: 'Vol', isVolunteer: 1, isMember: 0 },
+    { id: 1, firstName: 'Mem', email: 'home@x.com', isVolunteer: 0, isMember: 1 },
+    { id: 2, firstName: 'Vol', email: 'Home@X.com', isVolunteer: 1, isMember: 0 },
   ]
   assert.deepEqual(EnrollmentService.classifyEligibility(rows),
-    { status: 'volunteer', personId: 2, firstName: 'Vol' })
+    { status: 'volunteer', personId: 2, firstName: 'Vol', email: 'home@x.com' })
 })
 
 test('classifyEligibility reports member_only when no volunteer row', () => {
-  const rows = [{ id: 3, firstName: 'Mem', isVolunteer: 0, isMember: 1 }]
+  const rows = [{ id: 3, firstName: 'Mem', email: 'mem@x.com', isVolunteer: 0, isMember: 1 }]
   assert.deepEqual(EnrollmentService.classifyEligibility(rows),
-    { status: 'member_only', personId: 3, firstName: 'Mem' })
+    { status: 'member_only', personId: 3, firstName: 'Mem', email: 'mem@x.com' })
 })
 
 test('classifyEligibility reports not_found for no rows or role-less rows', () => {

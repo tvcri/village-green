@@ -1,7 +1,5 @@
 
 const path = require('node:path')
-const multer  = require('multer')
-const express = require('express')
 const cors = require('cors')
 const { middleware: openApiMiddleware } = require('express-openapi-validator')
 const config = require('../utils/config')
@@ -9,6 +7,7 @@ const { modulePathResolver, buildResponseValidationConfig } = require('./bootstr
 const auth = require('../utils/auth')
 const accessGates = require('../utils/accessGates')
 const configureErrorHandlers = require('./errorHandlers')
+const configureRequestBodies = require('./requestBodies')
 const { requestLogger } = require('../utils/logger')
 const state = require('../utils/state')
 const logger = require('../utils/logger')
@@ -21,12 +20,11 @@ function configureMiddleware(app) {
     app.set('query parser', 'simple')
 
     const middlewareConfigFunctions = [
-      configureMulter,
-      configureExpress,
       configureCors,
       configureLogging,
       configureServiceCheck,
       configureAuth,
+      configureRequestBodies,
       configureOpenApi,
       configureErrorHandlers,
   ]
@@ -38,17 +36,6 @@ function configureMiddleware(app) {
   }
 
   logger.writeInfo('middleware', 'bootstrap', { message: 'middleware configured' })
-}
-
-function configureMulter(app) {
-    let storage =  multer.memoryStorage()
-    const upload = multer({ 
-      storage,
-      limits: {
-        fileSize: parseInt(config.http.maxUpload)
-      }
-    })
-    app.use(upload.single('importFile'))
 }
 
 function configureCors(app) {
@@ -85,14 +72,6 @@ function configureAuth(app) {
   // This mount is the ONLY authorization on /volunteer-requests; it is exempt from the staff gate below (see accessGates.js STAFF_GATE_EXEMPT_PREFIXES) — do not remove without also re-adding staff-gate coverage.
   app.use('/api/volunteer-requests', accessGates.requireVolunteerAccess)
   app.use('/api', accessGates.requireStaffAccess)
-}
-
-function configureExpress(app) {
-    app.use(express.urlencoded( {extended: true}))
-    app.use(express.json({
-        strict: false, // allow root to be any JSON value, per https://datatracker.ietf.org/doc/html/rfc7159#section-2
-        limit: parseInt(config.http.maxJsonBody)
-    })) //Handle JSON request body
 }
 
 function configureOpenApi(app) {

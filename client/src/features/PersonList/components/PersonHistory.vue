@@ -1,8 +1,9 @@
 <script setup>
-// The History section under the map on the person page (VG-202612-562), so
-// staff can answer a member's call without searching the request and Friends
-// lists. Up to four blocks: service requests and Friends reports, each as
-// member and as volunteer.
+// A person's history, one panel in PersonDetailCard's history slot. On the Hub
+// person page (VG-202612-562) staff can answer a member's call without
+// searching the request and Friends lists; the village member and volunteer
+// pages show it to village leads (VG-202612-566). Up to four blocks: service
+// requests and Friends reports, each as member and as volunteer.
 //
 // A block shows when the person has that role's record (base table, so a
 // dropped member or inactive volunteer keeps their history) AND the viewer
@@ -22,7 +23,11 @@ const props = defineProps({
   personId: { type: String, required: true },
   villageId: { type: String, default: null },
   hasMember: { type: Boolean, default: false },
-  hasVolunteer: { type: Boolean, default: false }
+  hasVolunteer: { type: Boolean, default: false },
+  // The village member or volunteer page: one role, so the titles don't name
+  // it; rows open nothing, since a village lead may not open another village's
+  // request; and Hub cancelled requests stay out, as on the village's list.
+  villagePage: { type: Boolean, default: false }
 })
 
 const router = useRouter()
@@ -43,31 +48,38 @@ const blocks = computed(() => {
   const sr = scopeFor('sr:read')
   const friend = scopeFor('friend:read')
   const pid = props.personId
+  const title = (name, role) => (props.villagePage ? name : `${name} (as ${role})`)
   const list = [
     {
-      key: 'sr-member', kind: 'sr', role: 'member', title: 'Service requests (as member)',
+      key: 'sr-member', kind: 'sr', role: 'member', title: title('Service requests', 'member'),
       show: props.hasMember && sr,
       load: () => getServiceRequests({ ...sr, memberPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: 'Service requests (as volunteer)',
+      key: 'sr-volunteer', kind: 'sr', role: 'volunteer', title: title('Service requests', 'volunteer'),
       show: props.hasVolunteer && sr,
-      load: () => getServiceRequests({ ...sr, volunteerPersonId: pid, serviceDateStart: ALL_TIME })
+      // No village: the volunteer's home village opens their requests in every
+      // village, and naming one would narrow the list to it.
+      load: () => getServiceRequests({ volunteerPersonId: pid, serviceDateStart: ALL_TIME })
     },
     {
-      key: 'friend-member', kind: 'friend', role: 'member', title: 'Friendly calls & visits (as member)',
+      key: 'friend-member', kind: 'friend', role: 'member', title: title('Friendly calls & visits', 'member'),
       show: props.hasMember && friend,
       // getFriends takes one village id and wraps it in an array itself.
       load: () => getFriends({ villageId: friend?.villageId?.[0], memberPersonId: pid })
     },
     {
-      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: 'Friendly calls & visits (as volunteer)',
+      key: 'friend-volunteer', kind: 'friend', role: 'volunteer', title: title('Friendly calls & visits', 'volunteer'),
       show: props.hasVolunteer && friend,
       load: () => getFriends({ villageId: friend?.villageId?.[0], volunteerPersonId: pid })
     }
   ]
   return list.filter(b => b.show)
 })
+
+function visibleRows (block, rows) {
+  return props.villagePage && block.kind === 'sr' ? rows.filter(r => r.status !== 'Hub cancelled') : rows
+}
 
 // key -> { rows, loading, error }
 const results = reactive({})
@@ -81,7 +93,7 @@ watch(
       results[block.key] = entry
       const forPerson = props.personId
       block.load()
-        .then(rows => { if (props.personId === forPerson) entry.rows = rows ?? [] })
+        .then(rows => { if (props.personId === forPerson) entry.rows = visibleRows(block, rows ?? []) })
         .catch(err => { entry.error = err })
         .finally(() => { entry.loading = false })
     }
@@ -107,10 +119,10 @@ function openRequest (event) {
 
 <template>
   <section v-if="blocks.length" class="person-history" data-testid="person-history">
-    <h2>History</h2>
+    <h3>History</h3>
     <div v-for="block in blocks" :key="block.key" class="history-block" :data-testid="`history-${block.key}`">
       <div class="block-header">
-        <h3>{{ block.title }}</h3>
+        <h4>{{ block.title }}</h4>
         <span v-if="results[block.key] && !results[block.key].loading && !results[block.key].error && results[block.key].rows.length"
               class="block-summary" data-testid="history-summary">{{ summary(block) }}</span>
       </div>
@@ -127,19 +139,45 @@ function openRequest (event) {
         :show-member-column="block.role !== 'member'"
         :show-volunteer-column="block.role !== 'volunteer'"
         :card-step="10"
+        :tag-village-id="villageId"
+        :clickable="!villagePage"
         @row-click="openRequest"
       />
-      <PersonFriendTable v-else :rows="results[block.key].rows" :person-role="block.role" />
+      <PersonFriendTable v-else :rows="results[block.key].rows" :person-role="block.role" :tag-village-id="villageId" />
     </div>
   </section>
 </template>
 
 <style scoped>
-.person-history { margin-top: 2rem; }
-.person-history h2 { margin: 0 0 1rem; color: var(--color-text-primary); }
-.history-block { margin-bottom: 2rem; }
-.block-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.5rem; }
-.block-header h3 { margin: 0; font-size: 1.05rem; color: var(--color-text-primary); }
+/* A panel like PersonDetailCard's own .section, with its blue eyebrow over each
+   block. The blocks are tall, so they stand further apart than subgroups do. */
+.person-history {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem 1.25rem;
+  background: var(--color-panel-bg);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+}
+.person-history h3 { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--color-text-primary); }
+.history-block { margin-top: 1rem; }
+.history-block + .history-block { margin-top: 2rem; }
+.history-block :deep(.p-datatable) { box-shadow: none; }
+.block-header { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.5rem; }
+.block-header h4 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--p-primary-color);
+}
 .block-summary { color: var(--color-text-dim); font-size: 0.9rem; }
 .block-note { margin: 0; color: var(--color-text-dim); }
+
+/* The panel leaves the tables less room than a page does, so they give way to
+   their cards sooner than their own 768px: where the card's sections narrow. */
+@media (max-width: 900px) {
+  .history-block :deep(.desktop-only) { display: none; }
+  .history-block :deep(.mobile-only) { display: flex; }
+}
 </style>

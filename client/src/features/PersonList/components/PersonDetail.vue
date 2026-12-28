@@ -188,14 +188,15 @@ function removePerson () {
           <Button label="Unpause" icon="pi pi-play" outlined size="small" data-testid="pause-unpause" @click="unpauseVolunteer" />
         </template>
       </template>
+      <template #history>
+        <PersonHistory
+          :person-id="String(person.personId ?? personId)"
+          :village-id="person.village?.villageId ?? null"
+          :has-member="hasMemberDetail"
+          :has-volunteer="hasVolunteerDetail"
+        />
+      </template>
     </PersonDetailCard>
-    <PersonHistory
-      v-if="person"
-      :person-id="String(person.personId ?? personId)"
-      :village-id="person.village?.villageId ?? null"
-      :has-member="hasMemberDetail"
-      :has-volunteer="hasVolunteerDetail"
-    />
     <VolunteerPauseDialog
       v-if="canWriteVolunteer && person"
       v-model:visible="pauseDialogOpen"
@@ -210,7 +211,7 @@ function removePerson () {
 .person-detail {
   padding: 2rem;
   /* One centered column the card's width (PersonDetailCard caps it at
-     1100px), so the action row, card and History share both edges. */
+     1100px), so the action row and card share both edges. */
   box-sizing: content-box;
   max-width: 1100px;
   margin: 0 auto;

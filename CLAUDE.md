@@ -190,8 +190,8 @@ Vite runs on 5199, the API on 14100 and mockOidc on 14180. @csmig signs in as
 "stop the preview stack" mean exactly this. It is not the playground, which
 is the ngrok demo stack for other people.
 
-**@csmig no longer keeps a dev API running** in a VS Code debug session
-(since 2026-12): agentic work rarely needs line-by-line stepping. Don't assume
+**No dev API is normally running.** @csmig rarely needs a VS Code debug
+session, because agentic work rarely needs line-by-line stepping. Don't assume
 one is up and don't tell @csmig "your dev API needs a restart". Check what is
 listening: STIG Manager often holds :8080, :64002 and :5173 here. Offer the
 preview stack instead.
@@ -441,11 +441,9 @@ table the data lives on**, not the service that enforces the check. The
 qualifier is always singular: `read_financial`, `read_inactive`,
 `read_sc_note` — never a plural.
 
-`member:read_sc_note` was `person:read_confidential` until 0025. It gated
-`member.scNotes` but was namespaced `person:*` because `PersonService`
-enforces it on the `getPerson` member projection. Naming a permission after
-its enforcement site rather than its data is how that mismatch happened;
-don't repeat it.
+For example, `member:read_sc_note` gates `member.scNotes`, so it is
+namespaced `member:*` even though `PersonService` enforces it on the
+`getPerson` member projection.
 
 `role_permission.permission` is a plain `varchar(100)` with **no FK to a
 catalog table** — the catalog lives in code (`api/source/utils/permissions.js`)

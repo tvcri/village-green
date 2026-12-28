@@ -68,7 +68,6 @@ const config = {
         address: process.env.VG_API_ADDRESS || "0.0.0.0",
         port: process.env.VG_API_PORT || 54000,
         maxJsonBody: process.env.VG_API_MAX_JSON_BODY || "31457280",
-        maxUpload: process.env.VG_API_MAX_UPLOAD || "1073741824",
         tls: {
             key_file: process.env.VG_API_TLS_KEY_FILE,
             key_passphrase: process.env.VG_API_TLS_KEY_PASSPHRASE,
