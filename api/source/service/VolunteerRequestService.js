@@ -313,7 +313,7 @@ module.exports.signUpVolunteerRequest = async function ({ serviceRequestId, pers
         [chosen, userId, serviceRequestId]
       )
       if (result.affectedRows === 1) {
-        await ServiceRequestService.writeNotificationEvent(connection, serviceRequestId, 'Confirmed')
+        await ServiceRequestService.writeNotificationEvent(connection, serviceRequestId, 'Confirmed', userId)
         const { row: after } = await AuditService.readShape(connection, 'serviceRequest', serviceRequestId)
         await AuditService.record(connection, {
           entityType: 'serviceRequest', entityId: serviceRequestId, action: 'update',
@@ -352,7 +352,7 @@ module.exports.releaseVolunteerRequest = async function ({ serviceRequestId, per
       if (result.affectedRows === 1) {
         // Re-broadcast to the volunteer list. The member is deliberately NOT
         // notified: the service is back to seeking, not cancelled (spec §3).
-        await ServiceRequestService.writeNotificationEvent(connection, serviceRequestId, 'Open')
+        await ServiceRequestService.writeNotificationEvent(connection, serviceRequestId, 'Open', userId)
         const { row: after } = await AuditService.readShape(connection, 'serviceRequest', serviceRequestId)
         await AuditService.record(connection, {
           entityType: 'serviceRequest', entityId: serviceRequestId, action: 'update',

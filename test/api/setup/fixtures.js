@@ -145,6 +145,9 @@ export const taskUsers = {
   autoComplete: {
     userId: 900, username: '_task_auto_complete', taskName: 'auto_complete',
   },
+  openRequestNudge: {
+    userId: 901, username: '_task_open_request_nudge', taskName: 'open_request_nudge',
+  },
 }
 
 export const persons = {

@@ -219,8 +219,9 @@ const shapes = {
     table: 'user_data',
     idColumn: 'userId',
     // privacy_acknowledgement/privacy_rules are their own records; user_group's
-    // FKs are creation/modification attribution, not user attributes.
-    relatedTables: ['privacy_acknowledgement', 'privacy_rules', 'user_group'],
+    // FKs are creation/modification attribution, not user attributes, and so is
+    // notification_event's.
+    relatedTables: ['privacy_acknowledgement', 'privacy_rules', 'user_group', 'notification_event'],
     sets: {
       grants: {
         kind: 'values',

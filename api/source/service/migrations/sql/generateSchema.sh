@@ -106,8 +106,10 @@ mysqldump -h 127.0.0.1 -P 3306 -u root -prootpw --no-create-info "$db" $static_d
 # its userId into audit_event. Absent, the event's guard makes it transition
 # nothing — silently, on a fresh install only. Keep in sync with the INSERT in
 # 0024-task-user-attribution.js; the two copies are unavoidable given the
-# scaffold model, so they must be changed together.
+# scaffold model, so they must be changed together. The same goes for
+# evt_queue_open_ride_nudges and the INSERT in 0042-open-ride-nudges.js.
 cat >> 20-vg-static.sql <<'SEED'
 
 INSERT INTO user_data (username, taskName, status) VALUES ('_task_auto_complete', 'auto_complete', 'unavailable');
+INSERT INTO user_data (username, taskName, status) VALUES ('_task_open_request_nudge', 'open_request_nudge', 'unavailable');
 SEED

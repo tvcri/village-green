@@ -18,6 +18,7 @@ import Popover from 'primevue/popover'
 import { useAsyncState } from '../../../shared/composables/useAsyncState.js'
 import { apiCall, isPrivacyAckError } from '../../../shared/api/apiClient.js'
 import { getServiceRequest } from '../api/serviceRequestApi.js'
+import { confirmAfterLastChance } from '../lib/notificationHistory.js'
 import { getVillages } from '../../VillageList/api/villageApi.js'
 import { getVillageMembers } from '../../MemberList/api/memberApi.js'
 import { getPerson, geocodeTown } from '../../PersonList/api/personApi.js'
@@ -67,7 +68,7 @@ const { state: villageVolunteers, execute: fetchVolunteers } = useAsyncState(
 )
 
 const { state: existingRequest, isLoading: isLoadingRequest } = useAsyncState(
-  () => isEdit.value ? getServiceRequest(serviceRequestId.value) : null,
+  () => isEdit.value ? getServiceRequest(serviceRequestId.value, ['notificationHistory']) : null,
   { immediate: true }
 )
 
@@ -944,6 +945,11 @@ const handleSubmit = async (notify = false) => {
       })
       return
     }
+
+    // Only an Open save emails the volunteer pool; with a volunteer assigned
+    // the email is a confirmation.
+    if (notify && computedStatus.value === 'Open' &&
+        !await confirmAfterLastChance(confirm, existingRequest.value?.notificationHistory)) return
 
     isSubmitting.value = true
 

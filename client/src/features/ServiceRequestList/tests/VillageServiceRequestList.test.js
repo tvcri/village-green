@@ -10,6 +10,7 @@ import { downloadCsv } from '../../../shared/lib/csvUtils.js'
 // component watches. Tests that don't navigate see a stable villageId of '42'.
 const routeParams = reactive({ villageId: '42' })
 
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn(), afterEach: () => () => {} }),
   useRoute: () => ({ params: routeParams })

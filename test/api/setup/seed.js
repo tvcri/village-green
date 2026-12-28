@@ -158,16 +158,18 @@ export async function seed () {
       }
     }
 
-    // The auto-complete task's actor row (migration 0024). Not a persona: it
-    // holds no grants and no token — status 'unavailable' means the auth gate
-    // refuses it. It is seeded here rather than arriving from the scaffold
-    // because TRUNCATE above clears user_data. evt_auto_complete_service_requests
-    // resolves it by taskName and writes its userId into audit_event; without
-    // this row the event's guard makes it transition nothing.
-    await conn.query(
-      `INSERT INTO user_data (userId, username, status, taskName) VALUES (?, ?, ?, ?)`,
-      [taskUsers.autoComplete.userId, taskUsers.autoComplete.username, 'unavailable', taskUsers.autoComplete.taskName],
-    )
+    // The scheduled tasks' actor rows (migrations 0024 and 0042). Not personas:
+    // they hold no grants and no token — status 'unavailable' means the auth
+    // gate refuses them. They are seeded here rather than arriving from the
+    // scaffold because TRUNCATE above clears user_data. Each event resolves its
+    // row by taskName; without it, auto-complete transitions nothing and the
+    // nudge event raises an error.
+    for (const t of Object.values(taskUsers)) {
+      await conn.query(
+        `INSERT INTO user_data (userId, username, status, taskName) VALUES (?, ?, ?, ?)`,
+        [t.userId, t.username, 'unavailable', t.taskName],
+      )
+    }
 
     for (const p of Object.values(persons)) {
       // person.address (street + unit) and person.fullName ("last, first") are

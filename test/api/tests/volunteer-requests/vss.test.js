@@ -4,7 +4,7 @@ import { vgCall } from '../../lib/ops.js'
 import { vgFetch } from '../../lib/client.js'
 import { tokens } from '../../lib/context.js'
 import { withDb } from '../../lib/db.js'
-import { villages, persons } from '../../setup/fixtures.js'
+import { villages, persons, users } from '../../setup/fixtures.js'
 
 // The VSS (volunteer self-service) surface: /volunteer-requests/**.
 //
@@ -284,6 +284,11 @@ test('either household member can release the other\'s commitment; row returns t
   assert.equal(row.status, 'Open')
   assert.equal(row.volunteerPersonId, null)
   assert.ok((await eventTypes(id)).includes('open'), 're-broadcast to the volunteer list')
+
+  const [senders] = await withDb(c => c.query(
+    'SELECT createdUserId FROM notification_event WHERE serviceRequestId = ?', [id]))
+  assert.ok(senders.length >= 2)
+  assert.ok(senders.every(r => r.createdUserId === users.vssJoe.userId), 'both emails record the account that acted')
 })
 
 test('releasing a request the account does not own -> 409', async () => {
